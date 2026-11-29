@@ -1,4 +1,4 @@
-"""WebUI 可视化视图的后端 API。
+﻿"""WebUI 可视化视图的后端 API。
 
 视图运行在 Dashboard 的受限 iframe 中，所有请求都经由 bridge 转发到
 ``context.register_web_api()`` 注册的插件路由。这里的每个 handler 都只返回
@@ -57,7 +57,7 @@ except Exception as exc:  # pragma: no cover - 仅在旧的 AstrBot 上触发
 
 PLUGIN_NAME = "astrbot_plugin_qq_group_manage"
 PLUGIN_DISPLAY_NAME = "QQ官机群管"
-PLUGIN_VERSION = "3.1.6"
+PLUGIN_VERSION = "3.1.7"
 DISCLAIMER_URL = "https://docs.qq.com/doc/DZE94aXRTbGppaUtn"
 GITHUB_RELEASE_API = (
     "https://api.github.com/repos/1023286457/"
@@ -3058,5 +3058,6 @@ class DashboardAPI:
 
 
 __all__ = ["DashboardAPI", "PLUGIN_NAME", "VIEW_NAME"]
+
 
 

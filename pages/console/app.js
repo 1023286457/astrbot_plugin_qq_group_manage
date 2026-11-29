@@ -8,7 +8,7 @@ const modalRoot = document.getElementById("modal-root");
 const toastRoot = document.getElementById("toast-root");
 
 const PLUGIN_NAME = "astrbot_plugin_qq_group_manage";
-const PLUGIN_VERSION = "3.1.6";
+const PLUGIN_VERSION = "3.1.7";
 const TAB_IDS = ["overview", "pending", "verify", "groups", "spam", "settings", "broadcast", "data", "lexicon"];
 
 const TABS = [
@@ -153,6 +153,7 @@ const state = {
   recallDirty: false,
   lexicons: null,
   disclaimer: null,
+  disclaimerRead: false,
   selectedGroup: "",
   config: null,
   configScope: "global",
@@ -3957,6 +3958,7 @@ async function setDisclaimerAccepted(accepted, node = null) {
       accepted: Boolean(result.accepted),
       url: result.url || state.disclaimer?.url,
     };
+    if (!result.accepted) state.disclaimerRead = false;
     if (state.overview) {
       state.overview.disclaimer = state.disclaimer;
     }
@@ -3971,10 +3973,61 @@ async function setDisclaimerAccepted(accepted, node = null) {
   }
 }
 
-function disclaimerSettingsCard() {
-  const accepted = Boolean(state.disclaimer?.accepted);
+async function openDisclaimerModal({ accept = false } = {}) {
   const url =
     state.disclaimer?.url || "https://docs.qq.com/doc/DZE94aXRTbGppaUtn";
+  const copy = el(
+    "button",
+    {
+      class: "btn btn-ghost btn-sm",
+      type: "button",
+      onclick: () => copyText(url),
+    },
+    icon("copy", 13),
+    el("span", {}, "复制完整链接"),
+  );
+  const body = el(
+    "div",
+    { class: "disclaimer-modal-body" },
+    el(
+      "p",
+      {},
+      "请在使用前阅读以下要点，完整内容以链接中的免责声明为准：",
+    ),
+    el(
+      "ul",
+      { class: "disclaimer-points" },
+      el("li", {}, "本插件按“原样”提供，不承诺稳定性、准确性或持续可用。"),
+      el("li", {}, "撤回、禁言、踢人、审批等群管操作需获得群主或管理员授权。"),
+      el("li", {}, "关键词、正则、链接和二维码识别可能误判或漏判，请结合人工复核。"),
+      el("li", {}, "运行数据默认保存在本地，使用 LLM 功能时会受对应服务商隐私政策约束。"),
+      el("li", {}, "不得利用本插件从事违法违规、骚扰或其他违反群规的行为。"),
+    ),
+    el(
+      "div",
+      { class: "disclaimer-url-row" },
+      el("code", { class: "disclaimer-url" }, url),
+      copy,
+    ),
+  );
+  return showModal({
+    title: accept ? "阅读并同意免责声明" : "免责声明",
+    description: accept
+      ? "请先阅读声明要点，确认后再同意。"
+      : "完整免责声明请通过下方链接查看。",
+    iconName: "book-open",
+    confirmText: accept ? "我已阅读并同意" : "我已阅读",
+    body,
+    onConfirm: async () => {
+      state.disclaimerRead = true;
+      if (accept) await setDisclaimerAccepted(true);
+      return true;
+    },
+  });
+}
+
+function disclaimerSettingsCard() {
+  const accepted = Boolean(state.disclaimer?.accepted);
   const toggle = el(
     "button",
     {
@@ -3983,7 +4036,13 @@ function disclaimerSettingsCard() {
       role: "switch",
       "aria-checked": accepted ? "true" : "false",
       "aria-label": accepted ? "撤销同意免责声明" : "同意免责声明",
-      onclick: (event) => setDisclaimerAccepted(!accepted, event.currentTarget),
+      onclick: async (event) => {
+        if (!accepted && !state.disclaimerRead) {
+          await openDisclaimerModal({ accept: true });
+          return;
+        }
+        await setDisclaimerAccepted(!accepted, event.currentTarget);
+      },
     },
   );
   return el(
@@ -4019,12 +4078,11 @@ function disclaimerSettingsCard() {
           "div",
           { class: "disclaimer-consent-copy" },
           el(
-            "a",
+            "button",
             {
-              href: url,
-              target: "_blank",
-              rel: "noopener noreferrer",
+              type: "button",
               class: "disclaimer-link",
+              onclick: () => openDisclaimerModal({ accept: false }),
             },
             icon("external-link", 13),
             "阅读完整声明",
@@ -4977,6 +5035,17 @@ function lexiconSwitch(item) {
       onclick: async (event) => {
         const node = event.currentTarget;
         node.disabled = true;
+        if (!item.enabled && item.risk_level === "high") {
+          const confirmed = await confirmAction(
+            "启用高风险词库",
+            `${item.name}：${item.risk_note || "规则量较大，启用后可能影响性能。"} 确认启用？`,
+            { iconName: "alert-triangle", confirmText: "仍然启用" },
+          );
+          if (!confirmed) {
+            node.disabled = false;
+            return;
+          }
+        }
         try {
           const result = await apiPost("lexicons/toggle", {
             id: item.id,
@@ -4992,6 +5061,65 @@ function lexiconSwitch(item) {
         }
       },
     },
+  );
+}
+
+function lexiconRiskName(level) {
+  return level === "high" ? "高风险" : level === "medium" ? "中风险" : "低风险";
+}
+
+function lexiconOverviewCard() {
+  const items = state.lexicons?.lexicons || [];
+  return el(
+    "section",
+    { class: "card" },
+    el(
+      "div",
+      { class: "card-head" },
+      el(
+        "div",
+        { class: "card-heading" },
+        icon("book-open", 16),
+        el("h2", {}, "词库总览"),
+      ),
+      el("span", { class: "muted" }, "按分类查看覆盖范围、启用状态和风险提示"),
+    ),
+    el(
+      "div",
+      { class: "card-body lex-overview-grid" },
+      ...items.map((item) =>
+        el(
+          "div",
+          { class: `lex-overview-item ${item.enabled ? "is-on" : ""}` },
+          el(
+            "div",
+            { class: "lex-overview-head" },
+            el("strong", {}, item.name),
+            el(
+              "span",
+              { class: `lex-tag ${item.builtin ? "builtin" : "local"}` },
+              item.builtin ? "内置" : "本地",
+            ),
+            el(
+              "span",
+              { class: `lex-tag risk-${item.risk_level || "low"}` },
+              lexiconRiskName(item.risk_level),
+            ),
+          ),
+          el("p", { class: "lex-desc" }, item.description || "（无说明）"),
+          el(
+            "p",
+            { class: "lex-overview-counts" },
+            `关键词 ${item.enabled_count}/${item.count} · 正则 ${item.regex_count}`,
+          ),
+          el(
+            "p",
+            { class: "lex-risk-note" },
+            item.risk_note || "启用前建议先进行命中测试。",
+          ),
+        ),
+      ),
+    ),
   );
 }
 
@@ -5035,8 +5163,13 @@ function lexiconRows() {
                 item.name,
                 el(
                   "span",
-                  { class: `lex-tag${item.builtin ? " builtin" : " local"}` },
+                  { class: `lex-tag ${item.builtin ? "builtin" : "local"}` },
                   item.builtin ? "内置" : "本地",
+                ),
+                el(
+                  "span",
+                  { class: `lex-tag risk-${item.risk_level || "low"}` },
+                  lexiconRiskName(item.risk_level),
                 ),
                 item.regex_count
                   ? el("span", { class: "lex-tag ok" }, `正则 ${item.regex_count}`)
@@ -5796,6 +5929,7 @@ function renderLexicon() {
     el(
       "div",
       { class: "lex-sections" },
+      lexiconOverviewCard(),
       el(
         "section",
         { class: "card" },
@@ -6225,5 +6359,6 @@ function uniqueGroups(items) {
 boot().catch((error) => {
   renderFatal("群管控制台启动失败", cleanError(error));
 });
+
 
 

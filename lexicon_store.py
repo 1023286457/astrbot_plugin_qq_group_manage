@@ -26,16 +26,22 @@ DEFAULT_CATEGORIES = (
         "id": "cat_ad",
         "name": "广告引流",
         "description": "推广、联系方式、引流类关键词",
+        "risk_level": "low",
+        "risk_note": "以关键词为主，误判风险较低；建议先启用并在命中测试中验证。",
     },
     {
         "id": "cat_abuse",
         "name": "辱骂攻击",
         "description": "人身攻击、侮辱性表达",
+        "risk_level": "high",
+        "risk_note": "包含大量正则，启用后可能增加消息处理耗时；建议先测试再启用。",
     },
     {
         "id": "cat_porn",
         "name": "色情内容",
         "description": "色情、低俗及性相关内容",
+        "risk_level": "medium",
+        "risk_note": "关键词覆盖有限，可能存在漏判，建议配合人工复核。",
     },
 )
 DEFAULT_CATEGORY_MAP = {item["id"]: item for item in DEFAULT_CATEGORIES}
@@ -161,6 +167,8 @@ class LexiconStore:
             "description": _clean_text(description, 120),
             "enabled": False,
             "builtin": False,
+            "risk_level": "low",
+            "risk_note": "自行新增的词库，建议先测试再启用。",
             "words": [],
             "disabled_words": [],
             "rules": [],
@@ -210,6 +218,8 @@ class LexiconStore:
             "description": _clean_text(raw.get("description"), 120),
             "enabled": bool(raw.get("enabled", False)),
             "builtin": bool(raw.get("builtin", False)),
+            "risk_level": str(raw.get("risk_level") or "low").lower(),
+            "risk_note": _clean_text(raw.get("risk_note"), 200),
             "words": words,
             "disabled_words": [
                 word
@@ -259,10 +269,17 @@ class LexiconStore:
             ) or DEFAULT_CATEGORY_NAME_MAP.get(str(category.get("name") or ""))
             if default is None:
                 continue
-            if not category.get("builtin") or category.get("description") != default["description"]:
+            if (
+                not category.get("builtin")
+                or category.get("description") != default["description"]
+                or category.get("risk_level") != default["risk_level"]
+                or category.get("risk_note") != default["risk_note"]
+            ):
                 needs_save = True
             category["builtin"] = True
             category["description"] = default["description"]
+            category["risk_level"] = default["risk_level"]
+            category["risk_note"] = default["risk_note"]
         kept_categories = []
         for category in categories:
             if str(category.get("id") or "") == "cat_custom" or str(
@@ -426,6 +443,8 @@ class LexiconStore:
                     "description": category.get("description") or "",
                     "enabled": enabled,
                     "builtin": bool(category.get("builtin", False)),
+                    "risk_level": str(category.get("risk_level") or "low"),
+                    "risk_note": str(category.get("risk_note") or ""),
                     "count": len(words),
                     "enabled_count": len(active_words),
                     "disabled_count": len(words) - len(active_words),
