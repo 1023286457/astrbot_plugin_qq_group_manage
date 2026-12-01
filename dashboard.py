@@ -57,7 +57,7 @@ except Exception as exc:  # pragma: no cover - 仅在旧的 AstrBot 上触发
 
 PLUGIN_NAME = "astrbot_plugin_qq_group_manage"
 PLUGIN_DISPLAY_NAME = "QQ官机群管"
-PLUGIN_VERSION = "3.1.7"
+PLUGIN_VERSION = "3.1.8"
 DISCLAIMER_URL = "https://docs.qq.com/doc/DZE94aXRTbGppaUtn"
 GITHUB_RELEASE_API = (
     "https://api.github.com/repos/1023286457/"
@@ -145,6 +145,11 @@ RECALL_KEYS = (
     "enable_qr_recall",
     "qr_recall_notice",
 )
+RECALL_NOTICE_KEYS = {
+    "keyword_recall_notice",
+    "link_recall_notice",
+    "qr_recall_notice",
+}
 LIST_CHOICES = {
     "arithmetic_ops": ["加", "减", "乘", "除"],
 }
@@ -1142,6 +1147,9 @@ class DashboardAPI:
         }
         updates: dict[str, Any] = {}
         for key, value in raw.items():
+            if scope == "group" and str(key) in RECALL_NOTICE_KEYS:
+                # 撤回提醒只在全局配置，避免分群覆盖。
+                continue
             field = allowed.get(str(key))
             if field is None:
                 raise DashboardError(f"不支持的配置项：{key}")
@@ -1612,7 +1620,11 @@ class DashboardAPI:
             scope = "group" if per_group and umo else "global"
             if scope == "group":
                 config = {
-                    key: _json_safe(self._group_value(key, umo, self._global_value(key)))
+                    key: _json_safe(
+                        self._global_value(key)
+                        if key in RECALL_NOTICE_KEYS
+                        else self._group_value(key, umo, self._global_value(key))
+                    )
                     for key in RECALL_KEYS
                 }
             else:
@@ -3058,6 +3070,7 @@ class DashboardAPI:
 
 
 __all__ = ["DashboardAPI", "PLUGIN_NAME", "VIEW_NAME"]
+
 
 
 

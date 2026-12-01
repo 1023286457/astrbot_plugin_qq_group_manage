@@ -558,7 +558,7 @@ def review_quote(event: AstrMessageEvent) -> set[str] | None:
     PLUGIN_NAME,
     "简单么么熊",
     "QQ 官方机器人群管理：禁言、入群申请审批、分群管理员与 LLM 工具",
-    "3.1.7",
+    "3.1.8",
 )
 class QQGroupAdminPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -1810,7 +1810,7 @@ class QQGroupAdminPlugin(Star):
             logger.exception("[%s] 违禁词消息撤回失败", PLUGIN_NAME)
             return
         notice = str(
-            self._event_setting(event, "keyword_recall_notice", "") or ""
+            self._config("keyword_recall_notice", "") or ""
         ).strip()
         if not notice:
             return
@@ -1885,7 +1885,7 @@ class QQGroupAdminPlugin(Star):
         except Exception:
             logger.exception("[%s] 记录风险撤回失败", PLUGIN_NAME)
         notice_key = "link_recall_notice" if link_hit else "qr_recall_notice"
-        notice = str(self._event_setting(event, notice_key, "") or "").strip()
+        notice = str(self._config(notice_key, "") or "").strip()
         if not notice:
             return
         try:
@@ -3456,6 +3456,8 @@ def extract_mute_duration(
     text = re.sub(r"<@!?[^>]+>", "", text).strip()
     text = re.sub(r"(?<!\S)@\S+", "", text).strip()
     return text or default_duration.strip() or "1分"
+
+
 
 
 

@@ -1,4 +1,4 @@
-/* global window, document, structuredClone */
+﻿/* global window, document, structuredClone */
 /* QQ官机群管 · 可视化视图前端
    仅使用原生 ES Module，无构建步骤、无外部 CDN。 */
 
@@ -8,7 +8,7 @@ const modalRoot = document.getElementById("modal-root");
 const toastRoot = document.getElementById("toast-root");
 
 const PLUGIN_NAME = "astrbot_plugin_qq_group_manage";
-const PLUGIN_VERSION = "3.1.7";
+const PLUGIN_VERSION = "3.1.8";
 const TAB_IDS = ["overview", "pending", "verify", "groups", "spam", "settings", "broadcast", "data", "lexicon"];
 
 const TABS = [
@@ -1018,6 +1018,13 @@ async function loadTab(tab) {
       return;
     }
     const data = await apiGet("spam");
+    if (!state.groups) {
+      try {
+        state.groups = await apiGet("groups");
+      } catch {
+        state.groups = { items: [] };
+      }
+    }
     if (seq !== state.requestSeq) return;
     state.spam = data;
     await loadRecallData(seq);
@@ -2920,6 +2927,23 @@ function settingsDirty() {
 /* 刷屏监控                                                           */
 /* ------------------------------------------------------------------ */
 
+function groupDisplayName(groupId) {
+  const value = String(groupId || "");
+  if (!value) return "—";
+  const items = state.groups?.items || [];
+  const match = items.find(
+    (item) =>
+      item.group_openid === value ||
+      item.umo?.endsWith(`:${value}`),
+  );
+  return (
+    match?.group_name ||
+    match?.note ||
+    (match?.group_uid ? `群 ${match.group_uid}` : "") ||
+    value
+  );
+}
+
 function shortId(value) {
   const text = String(value || "");
   if (text.length <= 14) return text || "—";
@@ -3357,11 +3381,12 @@ async function selectRecallGroup(umo) {
 
 async function saveRecallConfig() {
   if (!state.recallConfig) return;
+  const groupScope = Boolean(state.recall?.per_group) && state.recallScope === "group";
   const values = {};
   for (const key of RECALL_CONFIG_KEYS) {
+    if (groupScope && key.endsWith("_notice")) continue;
     values[key] = state.recallConfig[key];
   }
-  const groupScope = Boolean(state.recall?.per_group) && state.recallScope === "group";
   const scope = groupScope ? "group" : "global";
   try {
     const result = await apiPost("config/save", {
@@ -3672,18 +3697,20 @@ function renderRiskRecall(target) {
             },
           ),
         ),
-        recallFieldRow(
-          "撤回后发送提醒",
-          "违禁词消息撤回成功后发送的文字，留空则不发送。",
-          recallTextInput(
-            config.keyword_recall_notice,
-            "留空则不发送提醒",
-            (value) => {
-              config.keyword_recall_notice = value;
-              state.recallDirty = true;
-            },
-          ),
-        ),
+        !groupScope
+          ? recallFieldRow(
+              "撤回后发送提醒",
+              "违禁词消息撤回成功后发送的文字，留空则不发送。",
+              recallTextInput(
+                config.keyword_recall_notice,
+                "留空则不发送提醒",
+                (value) => {
+                  config.keyword_recall_notice = value;
+                  state.recallDirty = true;
+                },
+              ),
+            )
+          : null,
         recallFieldRow(
           "撤回链接消息",
           "消息文字中出现网址或域名时自动撤回。",
@@ -3696,18 +3723,20 @@ function renderRiskRecall(target) {
             },
           ),
         ),
-        recallFieldRow(
-          "撤回后发送提醒",
-          "链接消息撤回成功后发送的文字，留空则不发送。",
-          recallTextInput(
-            config.link_recall_notice,
-            "留空则不发送提醒",
-            (value) => {
-              config.link_recall_notice = value;
-              state.recallDirty = true;
-            },
-          ),
-        ),
+        !groupScope
+          ? recallFieldRow(
+              "撤回后发送提醒",
+              "链接消息撤回成功后发送的文字，留空则不发送。",
+              recallTextInput(
+                config.link_recall_notice,
+                "留空则不发送提醒",
+                (value) => {
+                  config.link_recall_notice = value;
+                  state.recallDirty = true;
+                },
+              ),
+            )
+          : null,
         recallFieldRow(
           "撤回二维码图片",
           "图片经识别为二维码时自动撤回，需要 zxing-cpp 依赖。",
@@ -3720,45 +3749,53 @@ function renderRiskRecall(target) {
             },
           ),
         ),
-        recallFieldRow(
-          "撤回后发送提醒",
-          "二维码图片撤回成功后发送的文字，留空则不发送。",
-          recallTextInput(
-            config.qr_recall_notice,
-            "留空则不发送提醒",
-            (value) => {
-              config.qr_recall_notice = value;
-              state.recallDirty = true;
-            },
-          ),
-        ),
+        !groupScope
+          ? recallFieldRow(
+              "撤回后发送提醒",
+              "二维码图片撤回成功后发送的文字，留空则不发送。",
+              recallTextInput(
+                config.qr_recall_notice,
+                "留空则不发送提醒",
+                (value) => {
+                  config.qr_recall_notice = value;
+                  state.recallDirty = true;
+                },
+              ),
+            )
+          : null,
       ),
       el(
         "p",
         { class: "muted", style: "font-size:10.5px;margin-top:12px" },
-        "链接提醒与二维码提醒分开保存；只有撤回成功时才会发送对应提醒。",
+        groupScope
+          ? "分群只配置三个撤回开关；撤回后发送提醒统一使用全局配置。"
+          : "链接提醒与二维码提醒分开保存；只有撤回成功时才会发送对应提醒。",
       ),
     ),
   );
 
   target.replaceChildren(
-    ...[
-      perGroup
-        ? el(
-            "div",
-            { class: "banner is-info" },
-            icon("info", 15),
-            el(
-              "span",
-              {},
-              "当前使用分群配置：可在下方切换全局或单个群的撤回设置。",
-            ),
-          )
-        : null,
-      cards,
-      tableCard,
-      configCard,
-    ].filter(Boolean),
+    el(
+      "div",
+      { class: "risk-recall-stack" },
+      ...[
+        perGroup
+          ? el(
+              "div",
+              { class: "banner is-info" },
+              icon("info", 15),
+              el(
+                "span",
+                {},
+                "当前使用分群配置：可在下方切换全局或单个群的撤回设置。",
+              ),
+            )
+          : null,
+        cards,
+        tableCard,
+        configCard,
+      ].filter(Boolean),
+    ),
   );
 }
 
@@ -3875,7 +3912,7 @@ function renderSpam(host) {
             el(
               "tr",
               {},
-              ...["群号", "用户ID", "追踪队列", "最近1秒", "最近1分钟", "最近1小时", "状态"].map(
+              ...["群名称", "用户ID", "追踪队列", "最近1秒", "最近1分钟", "最近1小时", "状态"].map(
                 (heading) => el("th", {}, heading),
               ),
             ),
@@ -3887,7 +3924,11 @@ function renderSpam(host) {
               el(
                 "tr",
                 {},
-                el("td", { class: "spam-mono" }, row.group_id || "—"),
+                el(
+                  "td",
+                  { class: "spam-mono", title: row.group_id || "" },
+                  groupDisplayName(row.group_id),
+                ),
                 el("td", { class: "spam-mono", title: row.user_id || "" }, shortId(row.user_id)),
                 el("td", {}, `${row.queue || 0} 条`),
                 el("td", {}, String(row.recent_1s || 0)),
@@ -6359,6 +6400,7 @@ function uniqueGroups(items) {
 boot().catch((error) => {
   renderFatal("群管控制台启动失败", cleanError(error));
 });
+
 
 
 
