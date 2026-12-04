@@ -8,7 +8,7 @@ const modalRoot = document.getElementById("modal-root");
 const toastRoot = document.getElementById("toast-root");
 
 const PLUGIN_NAME = "astrbot_plugin_qq_group_manage";
-const PLUGIN_VERSION = "3.1.8";
+const PLUGIN_VERSION = "3.1.9";
 const TAB_IDS = ["overview", "pending", "verify", "groups", "spam", "settings", "broadcast", "data", "lexicon"];
 
 const TABS = [
@@ -6400,6 +6400,7 @@ function uniqueGroups(items) {
 boot().catch((error) => {
   renderFatal("群管控制台启动失败", cleanError(error));
 });
+
 
 
 

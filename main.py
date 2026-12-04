@@ -16,8 +16,16 @@ from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageEventResult, filter
 from astrbot.api.message_components import At, Image, Plain, Reply
 from astrbot.api.star import Context, Star, StarTools, register
-from astrbot.core.star.session_plugin_manager import SessionPluginManager
-from astrbot.core.star.session_llm_manager import SessionServiceManager
+
+try:
+    from astrbot.core.star.session_plugin_manager import SessionPluginManager
+except ImportError:  # AstrBot 4.30+ removed this internal module
+    SessionPluginManager = None  # type: ignore[assignment]
+
+try:
+    from astrbot.core.star.session_llm_manager import SessionServiceManager
+except ImportError:  # AstrBot 4.30+ removed this internal module
+    SessionServiceManager = None  # type: ignore[assignment]
 
 from .api import QQ_PLATFORMS, QQGroupManageAPI
 from .callback_guard import ReviewCallbackGuard
@@ -558,7 +566,7 @@ def review_quote(event: AstrMessageEvent) -> set[str] | None:
     PLUGIN_NAME,
     "简单么么熊",
     "QQ 官方机器人群管理：禁言、入群申请审批、分群管理员与 LLM 工具",
-    "3.1.8",
+    "3.1.9",
 )
 class QQGroupAdminPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -3293,10 +3301,16 @@ class QQGroupAdminPlugin(Star):
                 if actor_umo not in whitelist and group_id not in whitelist:
                     return False
             for session in dict.fromkeys((umo, actor_umo)):
-                if not await SessionServiceManager.is_session_enabled(session):
+                if (
+                    SessionServiceManager is not None
+                    and not await SessionServiceManager.is_session_enabled(session)
+                ):
                     return False
-                if not await SessionPluginManager.is_plugin_enabled_for_session(
-                    session, PLUGIN_NAME
+                if (
+                    SessionPluginManager is not None
+                    and not await SessionPluginManager.is_plugin_enabled_for_session(
+                        session, PLUGIN_NAME
+                    )
                 ):
                     return False
             return True
@@ -3456,6 +3470,7 @@ def extract_mute_duration(
     text = re.sub(r"<@!?[^>]+>", "", text).strip()
     text = re.sub(r"(?<!\S)@\S+", "", text).strip()
     return text or default_duration.strip() or "1分"
+
 
 
 

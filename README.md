@@ -1,10 +1,10 @@
-﻿<div align="center">
+<div align="center">
 
 # 🧰 QQ官机群管
 
 **QQ官方机器人群管插件:入群审批和验证、多功能按钮菜单、成员进退群通知、Web UI控制台、群广播、禁言、移除群成员、群管面板、监控面板(包含刷屏监控、风险消息撤回、服务器运行状态)和LLM工具**
 
-[![版本 3.1.8](https://img.shields.io/badge/版本-3.1.8-89b4fa.svg)](CHANGELOG.md)
+[![版本 3.1.9](https://img.shields.io/badge/版本-3.1.9-89b4fa.svg)](CHANGELOG.md)
 [![License: CC BY-NC-ND 4.0](https://img.shields.io/badge/License-CC%20BY--NC--ND%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc-nd/4.0/)
 [![作者 简单么么熊](https://img.shields.io/badge/作者-简单么么熊-f5b7c7.svg)](https://github.com/1023286457)
 [![QQ群 1081896895](https://img.shields.io/badge/QQ群-1081896895-12B7F5.svg)](https://qm.qq.com/q/LWmwpA9kuk)
@@ -102,7 +102,7 @@ QQ 官方机器人能做的群管理动作有限，插件把这部分能力整�
 | 折叠条目显示 UMO（`display_item`） | 4.25.3 | [#8228](https://github.com/AstrBotDevs/AstrBot/pull/8228) |
 | 插件 Web API（`astrbot.api.web`）与视图 bridge | 4.26.0 | [#5940](https://github.com/AstrBotDevs/AstrBot/pull/5940) |
 
-已完成的联调版本是 **4.26.8**；4.25.3 上可继续使用 2.8.x，但本版本声明的最低版本是 4.26.0，因为 WebUI 视图依赖该版本才提供的插件 Web API。低于 4.26.0 时请在插件管理器提示中先升级 AstrBot。
+已在 **AstrBot 4.30.3 + Python 3.12.16** 环境完成联调，并兼容 4.26.0 及以上版本；4.25.3 上可继续使用 2.8.x。低于 4.26.0 时请在插件管理器提示中先升级 AstrBot。
 
 ### 安装方式
 
@@ -576,6 +576,7 @@ WebUI 配置页的欢迎/退群模板旁有「编辑与预览」：左侧编辑�
 <sub>交流群：QQ群管插件反馈群 1081896895</sub>
 
 </div>
+
 
 
 

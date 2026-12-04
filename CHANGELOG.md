@@ -4,6 +4,12 @@
 
 [QQ官机群管插件免责声明](https://docs.qq.com/doc/DZE94aXRTbGppaUtn)
 
+## 3.1.9 - 2026-12-04
+
+### 修复
+- 兼容 AstrBot 4.30+：AstrBot 4.30 已移除 `session_plugin_manager` 和 `session_llm_manager` 内部模块，插件改为可选导入；对应会话级检查不可用时自动跳过，不再在导入阶段报 `ModuleNotFoundError`。
+- 已在 AstrBot 4.30.3 + Python 3.12.16 环境验证插件可以正常加载。
+
 ## 3.1.8 - 2026-12-01
 
 ### 修复
