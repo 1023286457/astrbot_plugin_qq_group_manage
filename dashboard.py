@@ -29,6 +29,7 @@ from .durations import parse_duration
 from .group_config import GROUP_SECTIONS, SCHEMA, GroupConfig, valid_group_umo
 from .join_verify import parse_custom_questions
 from .keyword_rules import compile_join_pattern
+from .menu import default_menu, menu_actions_payload
 from .panel import (
     PANEL_IMAGE_KEYS,
     delete_image,
@@ -57,7 +58,7 @@ except Exception as exc:  # pragma: no cover - 仅在旧的 AstrBot 上触发
 
 PLUGIN_NAME = "astrbot_plugin_qq_group_manage"
 PLUGIN_DISPLAY_NAME = "QQ官机群管"
-PLUGIN_VERSION = "3.1.9"
+PLUGIN_VERSION = "3.2.0"
 DISCLAIMER_URL = "https://docs.qq.com/doc/DZE94aXRTbGppaUtn"
 GITHUB_RELEASE_API = (
     "https://api.github.com/repos/1023286457/"
@@ -293,6 +294,9 @@ class DashboardAPI:
             ("lexicons/rule/save", self.save_lexicon_rule, ["POST"], "保存正则规则"),
             ("lexicons/rule/toggle", self.toggle_lexicon_rule, ["POST"], "启停正则规则"),
             ("lexicons/rule/delete", self.delete_lexicon_rule, ["POST"], "删除正则规则"),
+            ("menu", self.get_menu, ["GET"], "读取菜单设置"),
+            ("menu/save", self.save_menu, ["POST"], "保存菜单设置"),
+            ("menu/reset", self.reset_menu, ["POST"], "恢复默认菜单"),
             ("status/overview", self.get_server_status, ["GET"], "服务器运行状态"),
             ("status/history", self.get_server_history, ["GET"], "服务器历史趋势"),
             ("status/events", self.get_server_events, ["GET"], "服务器异常事件"),
@@ -1605,6 +1609,42 @@ class DashboardAPI:
             )
         except Exception as exc:
             return self._error(exc, "删除正则规则失败")
+
+    # ------------------------------------------------------------------
+    # Handler: 菜单编辑
+    # ------------------------------------------------------------------
+    async def get_menu(self) -> Any:
+        try:
+            return json_response(
+                {
+                    "menu": self.plugin.storage.menu_settings(),
+                    "default": default_menu(),
+                    "actions": menu_actions_payload(),
+                }
+            )
+        except Exception as exc:
+            return self._error(exc, "读取菜单设置失败")
+
+    async def save_menu(self) -> Any:
+        try:
+            payload = await request.json(default={})
+            if not isinstance(payload, dict):
+                raise DashboardError("菜单设置格式不正确")
+            menu = self.plugin.storage.set_menu_settings(payload)
+            return json_response(
+                {"ok": True, "menu": menu, "message": "菜单设置已保存"}
+            )
+        except Exception as exc:
+            return self._error(exc, "保存菜单设置失败")
+
+    async def reset_menu(self) -> Any:
+        try:
+            menu = self.plugin.storage.set_menu_settings(default_menu())
+            return json_response(
+                {"ok": True, "menu": menu, "message": "已恢复默认菜单"}
+            )
+        except Exception as exc:
+            return self._error(exc, "恢复默认菜单失败")
 
     # ------------------------------------------------------------------
     # Handler: 风险消息撤回
@@ -3070,6 +3110,7 @@ class DashboardAPI:
 
 
 __all__ = ["DashboardAPI", "PLUGIN_NAME", "VIEW_NAME"]
+
 
 
 

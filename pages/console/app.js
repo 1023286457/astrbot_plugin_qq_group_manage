@@ -1,4 +1,4 @@
-﻿/* global window, document, structuredClone */
+/* global window, document, structuredClone */
 /* QQ官机群管 · 可视化视图前端
    仅使用原生 ES Module，无构建步骤、无外部 CDN。 */
 
@@ -8,8 +8,8 @@ const modalRoot = document.getElementById("modal-root");
 const toastRoot = document.getElementById("toast-root");
 
 const PLUGIN_NAME = "astrbot_plugin_qq_group_manage";
-const PLUGIN_VERSION = "3.1.9";
-const TAB_IDS = ["overview", "pending", "verify", "groups", "spam", "settings", "broadcast", "data", "lexicon"];
+const PLUGIN_VERSION = "3.2.0";
+const TAB_IDS = ["overview", "pending", "verify", "groups", "spam", "settings", "broadcast", "data", "lexicon", "menu"];
 
 const TABS = [
   { id: "overview", label: "总览", short: "总览", icon: "layout-dashboard" },
@@ -21,6 +21,7 @@ const TABS = [
   { id: "broadcast", label: "群广播", short: "广播", icon: "megaphone" },
   { id: "data", label: "数据", short: "数据", icon: "database" },
   { id: "lexicon", label: "词库", short: "词库", icon: "book-open" },
+  { id: "menu", label: "菜单编辑", short: "菜单", icon: "layout-dashboard" },
 ];
 
 const DEFAULT_THEME_COLOR = "#6d5dfc";
@@ -84,6 +85,7 @@ const ICONS = {
     '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   "chevron-right": '<path d="m9 18 6-6-6-6"/>',
   "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  "chevron-up": '<path d="m18 15-6-6-6 6"/>',
   terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
   bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
   sparkles:
@@ -152,6 +154,7 @@ const state = {
   recallConfig: null,
   recallDirty: false,
   lexicons: null,
+  menu: null,
   disclaimer: null,
   disclaimerRead: false,
   selectedGroup: "",
@@ -1062,6 +1065,13 @@ async function loadTab(tab) {
     if (seq !== state.requestSeq) return;
     state.lexicons = data;
     renderLexicon();
+    return;
+  }
+  if (tab === "menu") {
+    const data = await apiGet("menu");
+    if (seq !== state.requestSeq) return;
+    state.menu = data;
+    renderMenuEditor();
     return;
   }
   if (tab === "data") {
@@ -6025,6 +6035,261 @@ function renderLexicon() {
 }
 
 /* ------------------------------------------------------------------ */
+/* 菜单编辑                                                           */
+/* ------------------------------------------------------------------ */
+
+function menuActionInfo(action) {
+  const actions = state.menu?.actions || [];
+  return actions.find((item) => item.action === action) || {};
+}
+
+function updateMenuPreview(menu) {
+  const root = document.querySelector(".menu-preview");
+  if (!root || !menu) return;
+  const title = root.querySelector(".menu-preview-title");
+  const subtitle = root.querySelector(".menu-preview-subtitle");
+  if (title) title.textContent = menu.title || "淼淼菜单";
+  if (subtitle) subtitle.textContent = menu.subtitle || "";
+  const buttons = [...root.querySelectorAll(".menu-preview-button")];
+  (menu.buttons || []).forEach((item, index) => {
+    if (buttons[index]) buttons[index].textContent = item.label;
+  });
+}
+
+function moveMenuItem(index, delta) {
+  const menu = state.menu?.menu;
+  if (!menu || !Array.isArray(menu.buttons)) return;
+  const target = index + delta;
+  if (target < 0 || target >= menu.buttons.length) return;
+  const [item] = menu.buttons.splice(index, 1);
+  menu.buttons.splice(target, 0, item);
+  renderMenuEditor();
+}
+
+function menuPreview(menu) {
+  return el(
+    "section",
+    { class: "card menu-preview-card" },
+    cardHead("layout-dashboard", "菜单预览", "保存后在聊天中发送「菜单」即可看到"),
+    el(
+      "div",
+      { class: "card-body" },
+      el(
+        "div",
+        { class: "menu-preview" },
+        el("div", { class: "menu-preview-title" }, menu.title || "淼淼菜单"),
+        el("div", { class: "menu-preview-subtitle" }, menu.subtitle || ""),
+        el(
+          "div",
+          { class: "menu-preview-grid" },
+          ...(menu.buttons || []).map((item) =>
+            el("span", { class: "menu-preview-button" }, item.label),
+          ),
+        ),
+        el("div", { class: "menu-preview-hint" }, "按钮功能由插件固定，只修改名称与顺序"),
+      ),
+    ),
+  );
+}
+
+function menuEditorCard(menu) {
+  const title = el("input", {
+    class: "input",
+    maxlength: "20",
+    value: menu.title || "",
+    oninput: (event) => {
+      menu.title = event.target.value;
+      updateMenuPreview(menu);
+    },
+  });
+  const subtitle = el("input", {
+    class: "input",
+    maxlength: "60",
+    value: menu.subtitle || "",
+    oninput: (event) => {
+      menu.subtitle = event.target.value;
+      updateMenuPreview(menu);
+    },
+  });
+  const rows = (menu.buttons || []).map((item, index) => {
+    const info = menuActionInfo(item.action);
+    return el(
+      "div",
+      { class: "menu-edit-row" },
+      el("span", { class: "menu-edit-index" }, String(index + 1).padStart(2, "0")),
+      el(
+        "div",
+        { class: "menu-edit-main" },
+        el("input", {
+          class: "input",
+          maxlength: "12",
+          value: item.label || "",
+          oninput: (event) => {
+            item.label = event.target.value;
+            updateMenuPreview(menu);
+          },
+        }),
+        el(
+          "span",
+          { class: "menu-edit-action" },
+          `${info.default_label || item.action} · ${info.description || "固定功能"}`,
+        ),
+      ),
+      el(
+        "div",
+        { class: "menu-edit-actions" },
+        el(
+          "button",
+          {
+            class: "icon-btn",
+            type: "button",
+            title: "上移",
+            disabled: index === 0,
+            onclick: () => moveMenuItem(index, -1),
+          },
+          icon("chevron-up", 15),
+        ),
+        el(
+          "button",
+          {
+            class: "icon-btn",
+            type: "button",
+            title: "下移",
+            disabled: index === menu.buttons.length - 1,
+            onclick: () => moveMenuItem(index, 1),
+          },
+          icon("chevron-down", 15),
+        ),
+      ),
+    );
+  });
+  return el(
+    "section",
+    { class: "card" },
+    cardHead(
+      "layout-dashboard",
+      "菜单外观与按钮",
+      "按钮功能不变；可以改标题、说明、按钮名称和上下顺序",    ),
+    el(
+      "div",
+      { class: "card-body menu-edit-body" },
+      el(
+        "label",
+        { class: "field" },
+        el(
+          "div",
+          {},
+          el("p", { class: "field-label" }, "菜单标题"),
+          el("p", { class: "field-hint" }, "聊天中显示在菜单顶部，例如「淼淼菜单」"),
+        ),
+        el("div", { class: "field-control" }, title),
+      ),
+      el(
+        "label",
+        { class: "field" },
+        el(
+          "div",
+          {},
+          el("p", { class: "field-label" }, "说明文字"),
+          el("p", { class: "field-hint" }, "标题下方的小字，例如「请点击下方按钮选择功能~」"),
+        ),
+        el("div", { class: "field-control" }, subtitle),
+      ),
+      el(
+        "div",
+        { class: "menu-edit-list-head" },
+        el("span", {}, "按钮顺序"),
+        el("span", { class: "muted" }, "使用右侧上下按钮调整顺序"),
+      ),
+      el("div", { class: "menu-edit-list" }, ...rows),
+    ),
+  );
+}
+
+function renderMenuEditor() {
+  const page = document.getElementById("page");
+  if (!page) return;
+  const data = state.menu;
+  if (!data) {
+    page.replaceChildren(el("p", { class: "muted" }, "正在加载菜单设置…"));
+    return;
+  }
+  const menu = data.menu || data.default;
+  if (!menu) {
+    page.replaceChildren(el("p", { class: "muted" }, "菜单设置不可用。"));
+    return;
+  }
+  const save = button(
+    "保存菜单",
+    { className: "btn-primary btn-sm", onClick: saveMenuSettings },
+    icon("check", 14),
+    el("span", {}, "保存菜单"),
+  );
+  const reset = button(
+    "恢复默认",
+    { className: "btn-ghost btn-sm", onClick: resetMenuSettings },
+    icon("refresh-cw", 14),
+    el("span", {}, "恢复默认"),
+  );
+  page.replaceChildren(
+    el(
+      "div",
+      { class: "lex-head" },
+      el(
+        "div",
+        {},
+        el("h2", { class: "card-title" }, "菜单编辑"),
+        el("p", { class: "card-subtitle" }, "编辑 QQ/钉钉菜单的标题、说明文字、按钮名称和顺序。"),
+      ),
+      el("div", { class: "lex-head-actions" }, reset, save),
+    ),
+    el(
+      "div",
+      { class: "menu-editor-layout" },
+      menuEditorCard(menu),
+      menuPreview(menu),
+    ),
+  );
+}
+
+async function saveMenuSettings() {
+  const menu = state.menu?.menu;
+  if (!menu) return;
+  try {
+    const result = await apiPost("menu/save", {
+      title: menu.title,
+      subtitle: menu.subtitle,
+      buttons: (menu.buttons || []).map((item) => ({
+        action: item.action,
+        label: item.label,
+      })),
+    });
+    state.menu = { ...(state.menu || {}), ...(result || {}), menu: result?.menu || menu };
+    renderMenuEditor();
+    toast(result?.message || "菜单设置已保存", "success");
+  } catch (error) {
+    toast(cleanError(error), "error", 5000);
+  }
+}
+
+async function resetMenuSettings() {
+  const ok = await confirmAction(
+    "恢复默认菜单？",
+    "标题、说明文字、按钮名称和顺序都会恢复为默认值。",
+    { confirmText: "恢复默认", danger: true },
+  );
+  if (!ok) return;
+  try {
+    const result = await apiPost("menu/reset", {});
+    state.menu = { ...(state.menu || {}), ...(result || {}), menu: result?.menu || state.menu?.menu };
+    renderMenuEditor();
+    toast(result?.message || "已恢复默认菜单", "success");
+  } catch (error) {
+    toast(cleanError(error), "error", 5000);
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* 数据                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -6400,6 +6665,7 @@ function uniqueGroups(items) {
 boot().catch((error) => {
   renderFatal("群管控制台启动失败", cleanError(error));
 });
+
 
 
 

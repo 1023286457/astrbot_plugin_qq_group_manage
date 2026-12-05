@@ -9,6 +9,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .menu import normalize_menu
+
 PANEL_IMAGE_KEYS = {
     "features": "功能列表",
     "guide": "使用指南",
@@ -51,31 +53,24 @@ def _button(
     }
 
 
-def main_keyboard() -> dict[str, Any]:
-    return {
-        "content": {
-            "rows": [
-                {
-                    "buttons": [
-                        _button("功能列表", "qqpanel:features"),
-                        _button("使用指南", "qqpanel:guide"),
-                    ]
-                },
-                {
-                    "buttons": [
-                        _button("群管面板", "qqpanel:manage", admin_only=True),
-                        _button("群管帮助", "qqpanel:group_help"),
-                    ]
-                },
-                {
-                    "buttons": [
-                        _button("运行状态", "qqpanel:status"),
-                        _button("获取帮助", "qqpanel:help"),
-                    ]
-                },
-            ]
-        }
-    }
+def main_keyboard(menu: dict[str, Any] | None = None) -> dict[str, Any]:
+    layout = normalize_menu(menu)
+    rows: list[dict[str, Any]] = []
+    buttons = layout["buttons"]
+    for index in range(0, len(buttons), 2):
+        rows.append(
+            {
+                "buttons": [
+                    _button(
+                        item["label"],
+                        f"qqpanel:{item['action']}",
+                        admin_only=item["action"] == "manage",
+                    )
+                    for item in buttons[index : index + 2]
+                ]
+            }
+        )
+    return {"content": {"rows": rows}}
 
 
 def manage_keyboard(group_openid: str) -> dict[str, Any]:

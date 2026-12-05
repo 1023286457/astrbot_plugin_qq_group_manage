@@ -566,7 +566,7 @@ def review_quote(event: AstrMessageEvent) -> set[str] | None:
     PLUGIN_NAME,
     "简单么么熊",
     "QQ 官方机器人群管理：禁言、入群申请审批、分群管理员与 LLM 工具",
-    "3.1.9",
+    "3.2.0",
 )
 class QQGroupAdminPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -2428,6 +2428,8 @@ class QQGroupAdminPlugin(Star):
         if not self._disclaimer_ok():
             return
         platform_name = event.get_platform_name()
+        menu = self.storage.menu_settings()
+        menu_text = f"## {menu['title']}\n{menu['subtitle']}"
         if platform_name in QQ_PLATFORMS:
             if not self._is_qq_group(event):
                 yield event.plain_result("该指令仅支持 QQ 官方机器人群聊。")
@@ -2441,8 +2443,8 @@ class QQGroupAdminPlugin(Star):
             try:
                 await QQGroupManageAPI(platform.client).send_group_markdown(
                     event.get_group_id(),
-                    "## 淼淼菜单\n请点击下方按钮选择功能~",
-                    keyboard=main_keyboard(),
+                    menu_text,
+                    keyboard=main_keyboard(menu),
                 )
             except Exception:
                 logger.exception("[%s] 发送淼淼菜单失败", PLUGIN_NAME)
@@ -2452,12 +2454,10 @@ class QQGroupAdminPlugin(Star):
             event.stop_event()
             return
         if self._portable_buttons_ok(event):
-            rows = self._portable_menu_rows(event.unified_msg_origin)
+            rows = self._portable_menu_rows(event.unified_msg_origin, menu)
             if rows:
                 try:
-                    chain = event.chain_result(
-                        [Plain("## 淼淼菜单\n请点击下方按钮选择功能~"), *rows]
-                    )
+                    chain = event.chain_result([Plain(menu_text), *rows])
                 except Exception:
                     logger.exception("[%s] 构建淼淼菜单失败", PLUGIN_NAME)
                     chain = None
@@ -2492,26 +2492,25 @@ class QQGroupAdminPlugin(Star):
         )
 
     @staticmethod
-    def _portable_menu_rows(umo: str) -> list[Any]:
+    def _portable_menu_rows(umo: str, menu: dict[str, Any]) -> list[Any]:
         """菜单按钮；data 携带发送时会话，点击时据此回复到正确的群/私聊。"""
-        menu = (
-            ("功能列表", "features", Button.Style.DEFAULT),
-            ("使用指南", "guide", Button.Style.DEFAULT),
-            ("群管面板", "manage", Button.Style.PRIMARY),
-            ("群管帮助", "group_help", Button.Style.DEFAULT),
-            ("运行状态", "status", Button.Style.DEFAULT),
-            ("获取帮助", "help", Button.Style.DEFAULT),
-        )
         rows: list[Any] = []
-        for index in range(0, len(menu), 2):
+        buttons_config = menu.get("buttons") if isinstance(menu, dict) else []
+        if not isinstance(buttons_config, list):
+            buttons_config = []
+        for index in range(0, len(buttons_config), 2):
             buttons = [
                 Button(
-                    id=f"qqga-{token}",
-                    label=label,
-                    action=Button.CallbackAction(data={"act": token, "umo": umo}),
-                    style=style,
+                    id=f"qqga-{item['action']}",
+                    label=item["label"],
+                    action=Button.CallbackAction(
+                        data={"act": item["action"], "umo": umo}
+                    ),
+                    style=Button.Style.PRIMARY
+                    if item["action"] == "manage"
+                    else Button.Style.DEFAULT,
                 )
-                for label, token, style in menu[index : index + 2]
+                for item in buttons_config[index : index + 2]
             ]
             rows.append(ActionRow(buttons=buttons))
         return rows
@@ -3470,6 +3469,7 @@ def extract_mute_duration(
     text = re.sub(r"<@!?[^>]+>", "", text).strip()
     text = re.sub(r"(?<!\S)@\S+", "", text).strip()
     return text or default_duration.strip() or "1分"
+
 
 
 

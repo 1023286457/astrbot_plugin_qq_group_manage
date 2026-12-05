@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from astrbot.api import logger
 
+from .menu import default_menu, normalize_menu
+
 SEEN_GROUP_REFRESH_SECONDS = 5 * 60
 SEEN_GROUP_LIMIT = 1000
 GROUP_UID_START = 100001
@@ -23,6 +25,7 @@ STATE_KEYS = (
     "group_notes",
     "group_names",
     "ui_preferences",
+    "menu_settings",
 )
 
 
@@ -42,6 +45,7 @@ class PluginStorage:
             "group_ids": {},
             "free_group_ids": [],
             "ui_preferences": {},
+            "menu_settings": default_menu(),
             "disclaimer_accepted": False,
         }
         self.load()
@@ -85,6 +89,8 @@ class PluginStorage:
                 raise ValueError(f"{name} 必须是对象")
         if not isinstance(raw.get("free_group_ids", []), list):
             raise ValueError("free_group_ids 必须是列表")
+        if not isinstance(raw.get("menu_settings", {}), dict):
+            raise ValueError("菜单设置必须是对象")
         if not isinstance(raw.get("disclaimer_accepted", False), bool):
             raise ValueError("disclaimer_accepted 必须是布尔值")
         if any(
@@ -222,6 +228,23 @@ class PluginStorage:
             self.data["ui_preferences"] = before
             raise
         return self.ui_preferences()
+
+    def menu_settings(self) -> dict[str, Any]:
+        return normalize_menu(self.data.get("menu_settings"))
+
+    def set_menu_settings(self, values: Any) -> dict[str, Any]:
+        before = self.data.get("menu_settings")
+        menu = normalize_menu(values)
+        self.data["menu_settings"] = menu
+        try:
+            self.save()
+        except Exception:
+            if before is None:
+                self.data.pop("menu_settings", None)
+            else:
+                self.data["menu_settings"] = before
+            raise
+        return self.menu_settings()
 
     def seen_groups(self) -> list[dict[str, str]]:
         groups = self.data.get("seen_groups")
