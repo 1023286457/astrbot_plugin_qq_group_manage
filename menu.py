@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 DEFAULT_MENU_TITLE = "淼淼菜单"
@@ -18,7 +19,32 @@ MENU_ACTIONS: tuple[tuple[str, str, str], ...] = (
     ("group_help", "群管帮助", "查看群管指令帮助"),
     ("status", "运行状态", "查看服务器运行状态"),
     ("help", "获取帮助", "查看帮助与反馈方式"),
+    ("pig", "今日猪猪", "唤起今日猪猪插件抽一只"),
+    ("bili", "B站刷视频", "唤起 B站刷视频插件随机发一条"),
 )
+
+# 插件互连：群管是主插件，这里登记"可以挂到菜单上的外部插件"。
+# 每一项对应菜单里的一枚按钮，action 就是按钮回调名。
+# 以后要接第三、第四个插件，只需要在这张表里加一行，并在 MENU_ACTIONS 里
+# 补上同名按钮，面板会自动多出一行开关。
+INTERLINK_SPECS: dict[str, dict[str, str]] = {
+    "pig": {
+        "plugin": "astrbot_plugin_qq_pig",
+        "label": "今日猪猪",
+        "action": "draw",
+        "button_id": "qqpanel-pig",
+    },
+    "bili": {
+        "plugin": "astrbot_plugin_bili_video",
+        "label": "B站刷视频",
+        "action": "random",
+        "button_id": "qqpanel-bili",
+    },
+}
+INTERLINK_ACTIONS: tuple[str, ...] = tuple(INTERLINK_SPECS)
+# 兼容旧引用：第一枚互连按钮（今日猪猪）
+INTERLINK_ACTION = "pig"
+DEFAULT_INTERLINK_PLUGIN = INTERLINK_SPECS["pig"]["plugin"]
 _ACTION_INFO = {action: (label, description) for action, label, description in MENU_ACTIONS}
 
 
@@ -74,3 +100,53 @@ def menu_actions_payload() -> list[dict[str, str]]:
         {"action": action, "default_label": label, "description": description}
         for action, label, description in MENU_ACTIONS
     ]
+
+
+MAX_INTERLINK_PLUGIN = 64
+
+
+def default_interlink() -> dict[str, Any]:
+    """插件互连默认值：总开关开，每个接入插件默认都开。"""
+    return {
+        "enabled": True,
+        "targets": {action: True for action in INTERLINK_ACTIONS},
+    }
+
+
+def normalize_interlink(raw: Any) -> dict[str, Any]:
+    """插件互连配置：总开关 + 每个接入插件各自的开关。
+
+    兼容旧版 ``{"enabled": bool, "plugin": "xxx"}``：那时只能接一个插件，
+    迁移时把它选中的那个打开、其余关掉，避免老配置把新插件静默打开。
+    """
+    source = raw if isinstance(raw, dict) else {}
+    enabled = _as_flag(source.get("enabled"))
+    raw_targets = source.get("targets")
+    targets: dict[str, bool] = {}
+    for action in INTERLINK_ACTIONS:
+        if isinstance(raw_targets, dict) and action in raw_targets:
+            targets[action] = _as_flag(raw_targets[action])
+        else:
+            targets[action] = True
+    if not isinstance(raw_targets, dict):
+        legacy = re.sub(
+            r"[^0-9A-Za-z_.-]+", "", str(source.get("plugin") or "").strip()
+        )[:MAX_INTERLINK_PLUGIN]
+        if legacy:
+            for action, spec in INTERLINK_SPECS.items():
+                targets[action] = spec["plugin"] == legacy
+    return {"enabled": enabled, "targets": targets}
+
+
+def _as_flag(value: Any) -> bool:
+    """表单/JSON 都可能是布尔、"0"/"off" 这类字符串，统一收口。"""
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    text = str(value).strip().lower()
+    if text in {"0", "false", "off", "no", "disabled", ""}:
+        return text != ""
+    return True

@@ -15,6 +15,7 @@ import hmac
 import io
 import json
 import re
+import sys
 import time
 import zipfile
 from copy import deepcopy
@@ -29,7 +30,12 @@ from .durations import parse_duration
 from .group_config import GROUP_SECTIONS, SCHEMA, GroupConfig, valid_group_umo
 from .join_verify import parse_custom_questions
 from .keyword_rules import compile_join_pattern
-from .menu import default_menu, menu_actions_payload
+from .menu import (
+    INTERLINK_SPECS,
+    default_interlink,
+    default_menu,
+    menu_actions_payload,
+)
 from .panel import (
     PANEL_IMAGE_KEYS,
     delete_image,
@@ -58,7 +64,7 @@ except Exception as exc:  # pragma: no cover - 仅在旧的 AstrBot 上触发
 
 PLUGIN_NAME = "astrbot_plugin_qq_group_manage"
 PLUGIN_DISPLAY_NAME = "QQ官机群管"
-PLUGIN_VERSION = "3.2.0"
+PLUGIN_VERSION = "3.2.1"
 DISCLAIMER_URL = "https://docs.qq.com/doc/DZE94aXRTbGppaUtn"
 GITHUB_RELEASE_API = (
     "https://api.github.com/repos/1023286457/"
@@ -297,6 +303,7 @@ class DashboardAPI:
             ("menu", self.get_menu, ["GET"], "读取菜单设置"),
             ("menu/save", self.save_menu, ["POST"], "保存菜单设置"),
             ("menu/reset", self.reset_menu, ["POST"], "恢复默认菜单"),
+            ("menu/interlink", self.save_interlink, ["POST"], "保存插件互连设置"),
             ("status/overview", self.get_server_status, ["GET"], "服务器运行状态"),
             ("status/history", self.get_server_history, ["GET"], "服务器历史趋势"),
             ("status/events", self.get_server_events, ["GET"], "服务器异常事件"),
@@ -1620,10 +1627,75 @@ class DashboardAPI:
                     "menu": self.plugin.storage.menu_settings(),
                     "default": default_menu(),
                     "actions": menu_actions_payload(),
+                    "interlink": self._interlink_payload(),
                 }
             )
         except Exception as exc:
             return self._error(exc, "读取菜单设置失败")
+
+    # ---- 插件互连 -----------------------------------------------------
+    def _interlink_item(self, action: str, spec: dict[str, str]) -> dict[str, Any]:
+        """单个接入插件：目录名、中文名、是否在线、开关、对应按钮信息。"""
+        name = str(spec.get("plugin") or "")
+        star: Any = None
+        try:
+            metadata = self.plugin.context.get_registered_star(name) if name else None
+            star = getattr(metadata, "star_cls", None) if metadata is not None else None
+        except Exception:
+            star = None
+        installed = star is not None and callable(
+            getattr(star, "on_external_button", None)
+        )
+        version = ""
+        if installed:
+            module = sys.modules.get(type(star).__module__)
+            version = str(
+                getattr(module, "PLUGIN_VERSION", "")
+                or getattr(star, "version", "")
+                or ""
+            )
+        return {
+            "action": action,
+            "plugin": name,
+            "label": str(spec.get("label") or name),
+            "installed": installed,
+            "version": version,
+            "enabled": True,
+            "button_id": str(spec.get("button_id") or ""),
+            "button_data": f"qqpanel:{action}",
+        }
+
+    def _interlink_payload(self) -> dict[str, Any]:
+        """插件互连配置：总开关 + 每个接入插件一行开关 + 是否在线。"""
+        settings = self.plugin.storage.interlink_settings()
+        targets = settings.get("targets")
+        targets = targets if isinstance(targets, dict) else {}
+        items = []
+        for action, spec in INTERLINK_SPECS.items():
+            item = self._interlink_item(action, spec)
+            item["enabled"] = bool(targets.get(action, True))
+            items.append(item)
+        return {
+            "settings": {"enabled": settings.get("enabled", True), "targets": targets},
+            "default": default_interlink(),
+            "items": items,
+        }
+
+    async def save_interlink(self) -> Any:
+        try:
+            payload = await request.json(default={})
+            if not isinstance(payload, dict):
+                raise DashboardError("插件互连设置格式不正确")
+            self.plugin.storage.set_interlink_settings(payload)
+            return json_response(
+                {
+                    "ok": True,
+                    "interlink": self._interlink_payload(),
+                    "message": "插件互连设置已保存",
+                }
+            )
+        except Exception as exc:
+            return self._error(exc, "保存插件互连设置失败")
 
     async def save_menu(self) -> Any:
         try:

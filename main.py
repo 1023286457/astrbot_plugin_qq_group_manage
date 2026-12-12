@@ -43,6 +43,7 @@ from .panel import (
     manage_keyboard,
     parse_button,
 )
+from .menu import INTERLINK_ACTIONS, INTERLINK_SPECS
 from .settings_menu import (
     KEYWORD_VALUES,
     WORD_LISTS,
@@ -566,7 +567,7 @@ def review_quote(event: AstrMessageEvent) -> set[str] | None:
     PLUGIN_NAME,
     "简单么么熊",
     "QQ 官方机器人群管理：禁言、入群申请审批、分群管理员与 LLM 工具",
-    "3.2.0",
+    "3.2.1",
 )
 class QQGroupAdminPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -2423,12 +2424,87 @@ class QQGroupAdminPlugin(Star):
         yield event.plain_result(message)
         event.stop_event()
 
+    # ------------------------------------------------------------------
+    # 插件互连：把「今日猪猪」「B站刷视频」这类插件的按钮挂到群管菜单里
+    # 群管是主插件：调不调谁在这里决定；对方自己决定允不允许被调。
+    # ------------------------------------------------------------------
+    def _interlink_settings(self) -> dict[str, Any]:
+        try:
+            return self.storage.interlink_settings()
+        except Exception:
+            logger.exception("[%s] 读取插件互连配置失败", PLUGIN_NAME)
+            return {"enabled": False, "targets": {}}
+
+    def _interlink_wanted(self, action: str) -> bool:
+        """这个接入插件在群管面板里是不是开着的。"""
+        settings = self._interlink_settings()
+        if not settings.get("enabled"):
+            return False
+        targets = settings.get("targets")
+        if not isinstance(targets, dict):
+            return True
+        return bool(targets.get(action, True))
+
+    def _interlink_star(self, action: str) -> Any:
+        """取该接入位的插件实例；未启用、未安装或没暴露入口时返回 None。"""
+        if not self._interlink_wanted(action):
+            return None
+        spec = INTERLINK_SPECS.get(action)
+        if not spec:
+            return None
+        try:
+            metadata = self.context.get_registered_star(spec["plugin"])
+        except Exception:
+            metadata = None
+        star = getattr(metadata, "star_cls", None) if metadata is not None else None
+        if star is None or not callable(getattr(star, "on_external_button", None)):
+            return None
+        return star
+
+    def _menu_for_send(self, menu: dict[str, Any]) -> dict[str, Any]:
+        """目标插件不在线或没打开的接入位，菜单里干脆不出现这枚按钮。"""
+        hidden = {
+            action for action in INTERLINK_ACTIONS if self._interlink_star(action) is None
+        }
+        if not hidden:
+            return menu
+        buttons = [
+            item
+            for item in (menu.get("buttons") or [])
+            if item.get("action") not in hidden
+        ]
+        return {**menu, "buttons": buttons}
+
+    async def _call_interlink(self, event: AstrMessageEvent, action: str) -> bool:
+        """把这枚按钮的点击交给目标插件：同进程直调，不走网络、不需要密钥。"""
+        star = self._interlink_star(action)
+        if star is None:
+            return False
+        spec = INTERLINK_SPECS.get(action) or {}
+        try:
+            handled = await star.on_external_button(
+                event,
+                str(spec.get("action") or "default"),
+                source=PLUGIN_NAME,
+            )
+        except Exception:
+            logger.exception("[%s] 插件互连调用失败：%s", PLUGIN_NAME, action)
+            return False
+        if handled:
+            logger.info(
+                "[%s] 插件互连：%s 的点击已交给 %s 回复",
+                PLUGIN_NAME,
+                action,
+                spec.get("plugin"),
+            )
+        return bool(handled)
+
     @filter.command("菜单", alias={"菜单指令", "群管面板"})
     async def group_panel_command(self, event: AstrMessageEvent) -> None:
         if not self._disclaimer_ok():
             return
         platform_name = event.get_platform_name()
-        menu = self.storage.menu_settings()
+        menu = self._menu_for_send(self.storage.menu_settings())
         menu_text = f"## {menu['title']}\n{menu['subtitle']}"
         if platform_name in QQ_PLATFORMS:
             if not self._is_qq_group(event):
@@ -2535,6 +2611,15 @@ class QQGroupAdminPlugin(Star):
         # 误判为私聊，跟随事件会话回复会错误地发到点击者私聊。
         umo = str(data.get("umo") or "").strip() or event.unified_msg_origin
         logger.info("[%s] 跨平台按钮 %s 回复目标：%s", PLUGIN_NAME, act, umo)
+        if act in INTERLINK_SPECS:
+            if not await self._call_interlink(event, act):
+                label = str(INTERLINK_SPECS[act].get("label") or "目标")
+                await self._portable_send_text(
+                    umo,
+                    f"「{label}」插件还没安装、没启用，或者你在群管面板里关掉了它。",
+                )
+            event.stop_event()
+            return
         try:
             await self._handle_portable_action(act, umo)
         except Exception:

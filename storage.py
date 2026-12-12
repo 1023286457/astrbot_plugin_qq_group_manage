@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from astrbot.api import logger
 
-from .menu import default_menu, normalize_menu
+from .menu import default_interlink, default_menu, normalize_interlink, normalize_menu
 
 SEEN_GROUP_REFRESH_SECONDS = 5 * 60
 SEEN_GROUP_LIMIT = 1000
@@ -26,6 +26,7 @@ STATE_KEYS = (
     "group_names",
     "ui_preferences",
     "menu_settings",
+    "interlink_settings",
 )
 
 
@@ -46,6 +47,7 @@ class PluginStorage:
             "free_group_ids": [],
             "ui_preferences": {},
             "menu_settings": default_menu(),
+            "interlink_settings": default_interlink(),
             "disclaimer_accepted": False,
         }
         self.load()
@@ -91,6 +93,8 @@ class PluginStorage:
             raise ValueError("free_group_ids 必须是列表")
         if not isinstance(raw.get("menu_settings", {}), dict):
             raise ValueError("菜单设置必须是对象")
+        if not isinstance(raw.get("interlink_settings", {}), dict):
+            raise ValueError("插件互连设置必须是对象")
         if not isinstance(raw.get("disclaimer_accepted", False), bool):
             raise ValueError("disclaimer_accepted 必须是布尔值")
         if any(
@@ -245,6 +249,23 @@ class PluginStorage:
                 self.data["menu_settings"] = before
             raise
         return self.menu_settings()
+
+    def interlink_settings(self) -> dict[str, Any]:
+        return normalize_interlink(self.data.get("interlink_settings"))
+
+    def set_interlink_settings(self, values: Any) -> dict[str, Any]:
+        before = self.data.get("interlink_settings")
+        payload = normalize_interlink(values)
+        self.data["interlink_settings"] = payload
+        try:
+            self.save()
+        except Exception:
+            if before is None:
+                self.data.pop("interlink_settings", None)
+            else:
+                self.data["interlink_settings"] = before
+            raise
+        return self.interlink_settings()
 
     def seen_groups(self) -> list[dict[str, str]]:
         groups = self.data.get("seen_groups")

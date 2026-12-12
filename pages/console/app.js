@@ -8,7 +8,7 @@ const modalRoot = document.getElementById("modal-root");
 const toastRoot = document.getElementById("toast-root");
 
 const PLUGIN_NAME = "astrbot_plugin_qq_group_manage";
-const PLUGIN_VERSION = "3.2.0";
+const PLUGIN_VERSION = "3.2.1";
 const TAB_IDS = ["overview", "pending", "verify", "groups", "spam", "settings", "broadcast", "data", "lexicon", "menu"];
 
 const TABS = [
@@ -6043,6 +6043,37 @@ function menuActionInfo(action) {
   return actions.find((item) => item.action === action) || {};
 }
 
+/* 插件互连：群管是主插件，逐项决定要不要调用某个外部插件。
+   这枚按钮真的会出现在聊天菜单里 = 该插件开关打开 + 总开关打开 + 插件在线 */
+function interlinkItems() {
+  const items = state.menu?.interlink?.items;
+  return Array.isArray(items) ? items : [];
+}
+
+function interlinkActions() {
+  return interlinkItems().map((item) => item.action);
+}
+
+function interlinkItem(action) {
+  return interlinkItems().find((item) => item.action === action) || null;
+}
+
+function interlinkReady(action) {
+  const link = state.menu?.interlink || {};
+  const settings = link.settings || {};
+  const item = interlinkItem(action);
+  if (!item) return false;
+  if (settings.enabled === false) return false;
+  return item.enabled !== false && item.installed === true;
+}
+
+function visibleMenuButtons(menu) {
+  const actions = interlinkActions();
+  return (menu?.buttons || []).filter(
+    (item) => !actions.includes(item.action) || interlinkReady(item.action),
+  );
+}
+
 function updateMenuPreview(menu) {
   const root = document.querySelector(".menu-preview");
   if (!root || !menu) return;
@@ -6050,10 +6081,14 @@ function updateMenuPreview(menu) {
   const subtitle = root.querySelector(".menu-preview-subtitle");
   if (title) title.textContent = menu.title || "淼淼菜单";
   if (subtitle) subtitle.textContent = menu.subtitle || "";
-  const buttons = [...root.querySelectorAll(".menu-preview-button")];
-  (menu.buttons || []).forEach((item, index) => {
-    if (buttons[index]) buttons[index].textContent = item.label;
-  });
+  const grid = root.querySelector(".menu-preview-grid");
+  if (grid) {
+    grid.replaceChildren(
+      ...visibleMenuButtons(menu).map((item) =>
+        el("span", { class: "menu-preview-button" }, item.label),
+      ),
+    );
+  }
 }
 
 function moveMenuItem(index, delta) {
@@ -6082,7 +6117,7 @@ function menuPreview(menu) {
         el(
           "div",
           { class: "menu-preview-grid" },
-          ...(menu.buttons || []).map((item) =>
+          ...visibleMenuButtons(menu).map((item) =>
             el("span", { class: "menu-preview-button" }, item.label),
           ),
         ),
@@ -6090,6 +6125,157 @@ function menuPreview(menu) {
       ),
     ),
   );
+}
+
+/* ---------------- 插件互连配置 ---------------- */
+
+function interlinkCard() {
+  const link = state.menu?.interlink || {};
+  const settings = link.settings || {};
+  const masterOn = settings.enabled !== false;
+  const items = interlinkItems();
+
+  const rows = items.map((item) => {
+    const on = masterOn && item.enabled !== false;
+    const installed = item.installed === true;
+    const label = el(
+      "p",
+      { class: "field-label" },
+      item.label || item.plugin || "未命名插件",
+      installed
+        ? el("span", { class: "interlink-version" }, `v${item.version || "?"}`)
+        : el("span", { class: "interlink-version is-off" }, "未安装"),
+    );
+
+    const toggle = el("button", {
+      class: "switch",
+      type: "button",
+      role: "switch",
+      "aria-checked": on ? "true" : "false",
+      "aria-label": `${item.label || item.plugin} 按钮开关`,
+      onclick: () => {
+        const next = toggle.getAttribute("aria-checked") !== "true";
+        toggle.setAttribute("aria-checked", next ? "true" : "false");
+        toggleRow(next);
+        saveInterlinkTarget(item.action, next);
+      },
+    });
+
+    const row = el(
+      "div",
+      { class: "interlink-plugin" + (on ? "" : " is-off") },
+      el(
+        "div",
+        { class: "interlink-plugin-copy" },
+        label,
+        el(
+          "p",
+          { class: "field-hint" },
+          installed
+            ? `${item.plugin} · 点击后由它直接回复`
+            : "插件没装或没启用，这枚按钮不会出现在聊天菜单里",
+        ),
+      ),
+      toggle,
+    );
+
+    function toggleRow(state) {
+      row.classList.toggle("is-off", !state);
+    }
+
+    return row;
+  });
+
+  const masterToggle = el("button", {
+    class: "switch",
+    type: "button",
+    role: "switch",
+    "aria-checked": masterOn ? "true" : "false",
+    "aria-label": "插件互连总开关",
+    onclick: () => {
+      const next = masterToggle.getAttribute("aria-checked") !== "true";
+      masterToggle.setAttribute("aria-checked", next ? "true" : "false");
+      settings.enabled = next;
+      link.settings = settings;
+      state.menu = { ...(state.menu || {}), interlink: { ...link, settings } };
+      saveInterlinkMaster(next);
+    },
+  });
+
+  return el(
+    "section",
+    { class: "card" },
+    cardHead("link", "插件互连配置", "群管决定调用谁，对方决定允不允许被调"),
+    el(
+      "div",
+      { class: "card-body interlink-body" },
+      el(
+        "div",
+        { class: "switch-row" },
+        masterToggle,
+        el(
+          "div",
+          { class: "switch-row-copy" },
+          el("p", { class: "field-label" }, masterOn ? "互连已开启" : "互连已关闭"),
+          el(
+            "p",
+            { class: "field-hint" },
+            "总开关关掉后，下面这些插件的按钮都不再出现在聊天菜单里",
+          ),
+        ),
+      ),
+      el("div", { class: "interlink-plugins" }, ...rows),
+      el(
+        "p",
+        { class: "interlink-note" },
+        "同进程直调，不走接口、不需要密钥；拨动开关即时保存。按钮名称和位置在左侧「按钮顺序」里改。",
+      ),
+    ),
+  );
+}
+
+async function saveInterlinkMaster(enabled) {
+  const link = state.menu?.interlink || {};
+  try {
+    // 一定要把 targets 一起回传：后端按整份配置覆盖，只传 enabled 会把
+    // 每个插件的开关重置回默认值。
+    const result = await apiPost("menu/interlink", {
+      enabled,
+      targets: { ...(link.settings?.targets || {}) },
+    });
+    if (result?.interlink) {
+      const items = result.interlink.items || [];
+      const targets = result.interlink.settings?.targets || {};
+      items.forEach((item) => {
+        if (targets[item.action] !== undefined) item.enabled = targets[item.action] !== false;
+      });
+      state.menu = { ...(state.menu || {}), interlink: result.interlink };
+    }
+    renderMenuEditor();
+    toast(enabled ? "插件互连已开启" : "插件互连已关闭", "success");
+  } catch (error) {
+    toast(cleanError(error), "error", 5000);
+    renderMenuEditor();
+  }
+}
+
+async function saveInterlinkTarget(action, enabled) {
+  const link = state.menu?.interlink || {};
+  const targets = { ...(link.settings?.targets || {}), [action]: enabled };
+  try {
+    const result = await apiPost("menu/interlink", {
+      enabled: link.settings?.enabled !== false,
+      targets,
+    });
+    if (result?.interlink) {
+      state.menu = { ...(state.menu || {}), interlink: result.interlink };
+    }
+    renderMenuEditor();
+    toast(enabled ? "已开启这枚按钮" : "已关闭这枚按钮", "success");
+  } catch (error) {
+    toast(cleanError(error), "error", 5000);
+    renderMenuEditor();
+  }
 }
 
 function menuEditorCard(menu) {
@@ -6113,9 +6299,12 @@ function menuEditorCard(menu) {
   });
   const rows = (menu.buttons || []).map((item, index) => {
     const info = menuActionInfo(item.action);
+    const isLink = interlinkActions().includes(item.action);
+    const ready = !isLink || interlinkReady(item.action);
+    const linkState = isLink && !ready ? "（互连未启用，暂不显示）" : "";
     return el(
       "div",
-      { class: "menu-edit-row" },
+      { class: "menu-edit-row" + (ready ? "" : " is-off") },
       el("span", { class: "menu-edit-index" }, String(index + 1).padStart(2, "0")),
       el(
         "div",
@@ -6132,7 +6321,7 @@ function menuEditorCard(menu) {
         el(
           "span",
           { class: "menu-edit-action" },
-          `${info.default_label || item.action} · ${info.description || "固定功能"}`,
+          `${info.default_label || item.action} · ${info.description || "固定功能"}${linkState}`,
         ),
       ),
       el(
@@ -6247,7 +6436,7 @@ function renderMenuEditor() {
       "div",
       { class: "menu-editor-layout" },
       menuEditorCard(menu),
-      menuPreview(menu),
+      el("div", { class: "menu-side" }, menuPreview(menu), interlinkCard()),
     ),
   );
 }

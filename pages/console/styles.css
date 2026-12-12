@@ -3655,6 +3655,44 @@ a:hover {
 .menu-preview-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-top:14px; }
 .menu-preview-button { padding:8px 6px; border:1px solid color-mix(in srgb, var(--brand) 48%, var(--border)); border-radius:7px; color:var(--brand); font-size:11.5px; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .menu-preview-hint { margin-top:12px; font-size:10.5px; color:var(--muted); text-align:center; }
+.menu-side { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.menu-edit-row.is-off { opacity:.55; }
+.interlink-body { display:flex; flex-direction:column; gap:14px; }
+.interlink-status { display:flex; flex-direction:column; gap:6px; align-items:flex-start; font-size:11px; }
+.interlink-note { margin:0; font-size:11px; line-height:1.55; color:var(--muted); }
+.interlink-plugins { display:flex; flex-direction:column; gap:8px; }
+.interlink-plugin {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:10px 12px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:var(--surface);
+  transition: opacity 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.interlink-plugin-copy { min-width:0; flex:1; }
+.interlink-plugin-copy .field-label {
+  display:flex;
+  align-items:baseline;
+  gap:6px;
+  margin:0 0 3px;
+}
+.interlink-plugin-copy .field-hint { margin:0; }
+.interlink-plugin.is-off { opacity:0.55; }
+.interlink-plugin .switch { flex:0 0 auto; }
+.interlink-version {
+  font-size:10px;
+  font-weight:500;
+  color:var(--muted);
+  font-variant-numeric:tabular-nums;
+}
+.interlink-version.is-off { color:var(--warning, #d97706); }
+.interlink-field { display:flex; flex-direction:column; gap:8px; padding:0; border-top:0; }
+.interlink-field .field-control { width:100%; }
+.interlink-field .field-control > input[type="text"] { width:100%; }
+.interlink-actions { display:flex; padding-top:14px; border-top:1px dashed var(--border); }
+.interlink-actions .btn { width:100%; justify-content:center; }
 @media (max-width: 980px) { .menu-editor-layout { grid-template-columns:1fr; } }
 
 /* 统一深色文本输入框，避免部分字段沿用浏览器默认白底 */

@@ -9,7 +9,15 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .menu import normalize_menu
+from .menu import INTERLINK_ACTION, INTERLINK_SPECS, normalize_menu
+
+# 插件互连按钮在 QQ 键盘里的固定 id：目标插件那边按这些 action_id 认领点击。
+# QQ 交互回调里的 action_id 取 button_id，缺失时退化为 button_data，两个都覆盖。
+INTERLINK_BUTTON_IDS = {
+    action: spec["button_id"] for action, spec in INTERLINK_SPECS.items()
+}
+INTERLINK_BUTTON_ID = INTERLINK_BUTTON_IDS.get(INTERLINK_ACTION, "qqpanel-pig")
+INTERLINK_BUTTON_DATA = f"qqpanel:{INTERLINK_ACTION}"
 
 PANEL_IMAGE_KEYS = {
     "features": "功能列表",
@@ -29,6 +37,7 @@ def _button(
     *,
     admin_only: bool = False,
     label_like: bool = False,
+    button_id: str = "",
 ) -> dict[str, Any]:
     action: dict[str, Any] = {
         "type": 1,
@@ -43,7 +52,7 @@ def _button(
     if not safe_label:
         safe_label = hashlib.sha1(label.encode("utf-8")).hexdigest()[:8]
     return {
-        "id": f"qqpanel-{safe_label}-{data.replace(':', '-')}",
+        "id": button_id or f"qqpanel-{safe_label}-{data.replace(':', '-')}",
         "render_data": {
             "label": label,
             "visited_label": label,
@@ -65,6 +74,8 @@ def main_keyboard(menu: dict[str, Any] | None = None) -> dict[str, Any]:
                         item["label"],
                         f"qqpanel:{item['action']}",
                         admin_only=item["action"] == "manage",
+                        # 互连按钮的 id 固定成 ASCII，插件那边按它认领点击
+                        button_id=INTERLINK_BUTTON_IDS.get(item["action"], ""),
                     )
                     for item in buttons[index : index + 2]
                 ]
