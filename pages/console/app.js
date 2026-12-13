@@ -8,7 +8,7 @@ const modalRoot = document.getElementById("modal-root");
 const toastRoot = document.getElementById("toast-root");
 
 const PLUGIN_NAME = "astrbot_plugin_qq_group_manage";
-const PLUGIN_VERSION = "3.2.1";
+const PLUGIN_VERSION = "3.2.2";
 const TAB_IDS = ["overview", "pending", "verify", "groups", "spam", "settings", "broadcast", "data", "lexicon", "menu"];
 
 const TABS = [
@@ -3112,10 +3112,10 @@ function renderServerOverview(data) {
     ),
     el(
       "div",
-      { class: "layout-2", style: "margin-top:0" },
+      { class: "layout-2 layout-2-server", style: "margin-top:0" },
       el(
         "section",
-        { class: "card" },
+        { class: "card status-system-card" },
         el("div", { class: "card-head" }, el("div", { class: "card-head-icon" }, icon("server", 16)), el("div", { class: "card-head-copy" }, el("h2", { class: "card-title" }, "系统信息"), el("p", { class: "card-subtitle" }, "QQ 官方平台与宿主机"))),
         el(
           "div",
@@ -3528,16 +3528,23 @@ function renderRiskRecall(target) {
 
   const cards = el(
     "section",
-    { class: "stat-grid" },
+    { class: "stat-grid is-recall" },
     statCard(
       "shield-check",
       "风险撤回总数",
       stats.total || 0,
-      "最近保留的撤回记录",
+      `最近 ${stats.retention_hours || 24} 小时的记录`,
       "is-info",
     ),
     statCard("link", "链接撤回", stats.link_count || 0, "文字中包含链接的消息", ""),
     statCard("qr-code", "二维码撤回", stats.qr_count || 0, "图片中识别到二维码", ""),
+    statCard(
+      "shield",
+      "关键词撤回",
+      stats.keyword_count || 0,
+      "命中词库违禁词的消息",
+      "",
+    ),
     statCard(
       "users",
       "涉及群数",
@@ -3599,7 +3606,7 @@ function renderRiskRecall(target) {
     : emptyInline(
         "shield-check",
         "暂无风险撤回记录",
-        "开启链接或二维码撤回后，被撤回的消息会显示在这里。",
+        "开启违禁词、链接或二维码撤回后，被撤回的消息会显示在这里，保留 1 天。",
       );
 
   const tableCard = el(
@@ -3608,7 +3615,7 @@ function renderRiskRecall(target) {
     cardHead(
       "activity",
       "最近撤回记录",
-      rows.length ? `共 ${rows.length} 条` : "等待风险消息",
+      rows.length ? `共 ${rows.length} 条 · 保留 1 天` : "保留最近 1 天",
       iconButton("refresh-cw", "刷新", () => refreshCurrent(true), {
         className: "icon-btn",
         size: 14,

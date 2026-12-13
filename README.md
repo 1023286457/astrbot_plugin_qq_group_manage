@@ -4,7 +4,7 @@
 
 **QQ官方机器人群管插件:入群审批和验证、多功能按钮菜单、成员进退群通知、Web UI控制台、群广播、禁言、移除群成员、群管面板、监控面板(包含刷屏监控、风险消息撤回、服务器运行状态)和LLM工具**
 
-[![版本 3.2.1](https://img.shields.io/badge/版本-3.2.1-89b4fa.svg)](CHANGELOG.md)
+[![版本 3.2.2](https://img.shields.io/badge/版本-3.2.2-89b4fa.svg)](CHANGELOG.md)
 [![License: CC BY-NC-ND 4.0](https://img.shields.io/badge/License-CC%20BY--NC--ND%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc-nd/4.0/)
 [![作者 简单么么熊](https://img.shields.io/badge/作者-简单么么熊-f5b7c7.svg)](https://github.com/1023286457)
 [![QQ群 1081896895](https://img.shields.io/badge/QQ群-1081896895-12B7F5.svg)](https://qm.qq.com/q/LWmwpA9kuk)
@@ -173,11 +173,15 @@ async def on_external_button(self, event, action="random", *, source="") -> bool
 
 ### 安装方式
 
-**方式一：上传 ZIP（推荐）**
+**方式一：通过 AstrBot 插件市场（推荐）**
+
+在 WebUI → 插件 → 插件市场 中搜索「QQ官机群管」安装。
+
+**方式二：上传 ZIP**
 
 WebUI → 插件管理 → 安装插件 → 上传 `astrbot_plugin_qq_group_manage.zip`。AstrBot 会自动读取 `requirements.txt` 并安装依赖（本插件只额外依赖 `regex`，用于给进群正则匹配加超时保护）。
 
-**方式二：从仓库安装**
+**方式三：从仓库安装**
 
 在插件管理里填写仓库地址：
 
@@ -185,7 +189,7 @@ WebUI → 插件管理 → 安装插件 → 上传 `astrbot_plugin_qq_group_mana
 https://github.com/1023286457/astrbot_plugin_qq_group_manage
 ```
 
-**方式三：手动放置**
+**方式四：手动放置**
 
 把插件目录整个放进 `data/plugins/`，安装 `requirements.txt` 中的依赖后重载插件。
 
@@ -400,7 +404,7 @@ https://github.com/1023286457/astrbot_plugin_qq_group_manage
 - 该功能只撤回，不再提供单独的违禁词自动禁言和禁言时长配置
 - 可在「撤回违禁词」下方的「撤回后发送提醒」填写撤回成功后的提示文字，留空则不发送；提醒只在全局配置中设置，分群只控制三个撤回开关
 
-QQ 的[撤回接口](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages_message_id.delete.html)要求：机器人是群管理员、消息来自普通成员、发送未超过 **2 分钟**。插件直接使用当前事件的 `message_obj.message_id`（原始消息的 `d.id`），不取引用消息 ID，也不保存触发消息的正文或 ID；缺少 ID 时跳过撤回并记日志。因此本功能不需要插件存聊天记录，AstrBot 或其他插件自己的记录行为由各自配置决定。
+QQ 的[撤回接口](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages_message_id.delete.html)要求：机器人是群管理员、消息来自普通成员、发送未超过 **2 分钟**。插件直接使用当前事件的 `message_obj.message_id`（原始消息的 `d.id`），不取引用消息 ID；缺少 ID 时跳过撤回并记日志。撤回成功的内容会写进「最近撤回记录」（本地保留 1 天，见下方说明），没有命中的消息不记录，AstrBot 或其他插件自己的记录行为由各自配置决定。
 
 **成功失败都不发群提示**，失败只记日志；命中的消息会终止后续指令与 LLM 处理。只检查本条消息的文字，不检查引用原文、图片、语音，机器人自己的消息跳过。
 
@@ -423,6 +427,15 @@ QQ 的[撤回接口](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_gro
 该功能需要 `zxing-cpp` 依赖（已写入 `requirements.txt`）。插件激活时会在后台检查，缺失时自动调用 AstrBot 的 pip 安装器补装，无需手动操作；若自动安装失败，插件仍可正常启动，只是不会识别和撤回二维码图片，并会在日志中提示，此时可手动执行 `pip install zxing-cpp`。
 
 二维码撤回有独立的「撤回后发送提醒」输入框，与链接提醒分开保存，互不影响；同样留空则不发送提醒，提醒只在撤回成功时发送。撤回提醒统一在全局配置中维护，分群配置不提供提醒输入。
+
+### 撤回记录（保留 1 天）
+
+「监控 → 风险消息撤回」里的**最近撤回记录**会列出插件自己撤回的消息：时间、群号、用户、类型（违禁词 / 链接 / 二维码）和命中内容。记录写在插件数据目录的 `recall-events.json`，**保留最近 1 天**，最多 500 条，插件重载或 AstrBot 重启后仍然在；超过 1 天的记录在读取时自动清掉。
+
+- 只记录**插件撤回成功**的消息。群成员自己撤回、或管理员在 QQ 客户端手动撤回的消息，官方机器人接口收不到事件，面板里不会有。
+- 插件群管、群主/管理员、机器人自己发的消息本来就不在撤回范围，因此也不会出现在记录里。
+- 记录写盘做了 2 秒节流：撤回后立刻重载插件，可能丢最后 1～2 秒的记录；打开面板或停用插件时会立即落盘。
+- 记录里保存的是命中内容（链接、二维码图片地址或消息正文），用于事后核查。不想留痕时停用插件后删除 `recall-events.json` 即可。
 
 ### 群内快捷管理
 
@@ -577,6 +590,7 @@ WebUI 配置页的欢迎/退群模板旁有「编辑与预览」：左侧编辑�
 | 群 UID 编号 | `data/plugin_data/astrbot_plugin_qq_group_manage/state.json` 的 `group_ids` / `free_group_ids` |
 | 群配置与词表 | AstrBot 插件配置文件的 `group_management.groups` |
 | 全局设置 | AstrBot 插件配置文件的 `group_management.global_settings` |
+| 风险撤回记录（保留 1 天） | `data/plugin_data/astrbot_plugin_qq_group_manage/recall-events.json` |
 
 `state.json` 里保存的是：插件群管名单、迁移前保留的旧分群开关、入群申请事件中的昵称、OpenID、验证内容、消息引用和审批按钮映射，以及进群验证成员的 OpenID、题目、答案和答错次数。
 

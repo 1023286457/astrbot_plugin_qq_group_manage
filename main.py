@@ -54,7 +54,7 @@ from .settings_menu import (
 from .server_status import ServerStatusService
 from .spam_monitor import SpamMonitor
 from .qr_detect import decoder_available, ensure_decoder, is_qr_code
-from .recall_monitor import RecallMonitor
+from .recall_monitor import STORE_FILENAME, RecallMonitor
 from .verify_flow import JoinVerifier
 
 PLUGIN_NAME = "astrbot_plugin_qq_group_manage"
@@ -567,7 +567,7 @@ def review_quote(event: AstrMessageEvent) -> set[str] | None:
     PLUGIN_NAME,
     "简单么么熊",
     "QQ 官方机器人群管理：禁言、入群申请审批、分群管理员与 LLM 工具",
-    "3.2.1",
+    "3.2.2",
 )
 class QQGroupAdminPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
@@ -593,7 +593,8 @@ class QQGroupAdminPlugin(Star):
         self._reviews_inflight: set[tuple[str, str, str]] = set()
         self._callback_guard = ReviewCallbackGuard()
         self.spam_monitor = SpamMonitor()
-        self.recall_monitor = RecallMonitor()
+        # 撤回记录写盘，保留 1 天，插件重载后仍能查看。
+        self.recall_monitor = RecallMonitor(data_dir / STORE_FILENAME)
         self.lexicons = LexiconStore(data_dir)
         self.server_status = ServerStatusService(data_dir, self)
         self.verifier = JoinVerifier(self)
@@ -1818,6 +1819,17 @@ class QQGroupAdminPlugin(Star):
         except Exception:
             logger.exception("[%s] 违禁词消息撤回失败", PLUGIN_NAME)
             return
+        try:
+            self.recall_monitor.record(
+                self._event_group_umo(event),
+                event.get_group_id(),
+                sender,
+                "keyword",
+                text,
+                str(message_id),
+            )
+        except Exception:
+            logger.exception("[%s] 记录风险撤回失败", PLUGIN_NAME)
         notice = str(
             self._config("keyword_recall_notice", "") or ""
         ).strip()
@@ -1889,7 +1901,6 @@ class QQGroupAdminPlugin(Star):
                 recall_kind,
                 recall_content,
                 str(message_id),
-                time.monotonic(),
             )
         except Exception:
             logger.exception("[%s] 记录风险撤回失败", PLUGIN_NAME)
@@ -3511,7 +3522,8 @@ class QQGroupAdminPlugin(Star):
         self._verify_task = None
         self._qr_dep_task = None
         self.spam_monitor.clear()
-        self.recall_monitor.clear()
+        # 撤回记录要留到下次启动，因此这里只落盘，不清空。
+        self.recall_monitor.flush(force=True)
 
 
 def render_member_notice(
