@@ -8,7 +8,7 @@ const modalRoot = document.getElementById("modal-root");
 const toastRoot = document.getElementById("toast-root");
 
 const PLUGIN_NAME = "astrbot_plugin_qq_group_manage";
-const PLUGIN_VERSION = "3.2.2";
+const PLUGIN_VERSION = "3.2.3";
 const TAB_IDS = ["overview", "pending", "verify", "groups", "spam", "settings", "broadcast", "data", "lexicon", "menu"];
 
 const TABS = [
@@ -3606,7 +3606,7 @@ function renderRiskRecall(target) {
     : emptyInline(
         "shield-check",
         "暂无风险撤回记录",
-        "开启违禁词、链接或二维码撤回后，被撤回的消息会显示在这里，保留 1 天。",
+        "开启违禁词、链接或二维码撤回后，被撤回的消息会显示在这里。",
       );
 
   const tableCard = el(
@@ -3615,7 +3615,7 @@ function renderRiskRecall(target) {
     cardHead(
       "activity",
       "最近撤回记录",
-      rows.length ? `共 ${rows.length} 条 · 保留 1 天` : "保留最近 1 天",
+      rows.length ? `共 ${rows.length} 条 · 保留 1 天` : "保留 1 天",
       iconButton("refresh-cw", "刷新", () => refreshCurrent(true), {
         className: "icon-btn",
         size: 14,
