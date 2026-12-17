@@ -64,7 +64,7 @@ except Exception as exc:  # pragma: no cover - 仅在旧的 AstrBot 上触发
 
 PLUGIN_NAME = "astrbot_plugin_qq_group_manage"
 PLUGIN_DISPLAY_NAME = "QQ官机群管"
-PLUGIN_VERSION = "3.2.3"
+PLUGIN_VERSION = "3.2.4"
 DISCLAIMER_URL = "https://docs.qq.com/doc/DZE94aXRTbGppaUtn"
 GITHUB_RELEASE_API = (
     "https://api.github.com/repos/1023286457/"
@@ -231,7 +231,7 @@ class DashboardAPI:
         if not WEB_API_AVAILABLE:
             logger.warning(
                 "[%s] 当前 AstrBot 缺少 astrbot.api.web（%s），"
-                "WebUI 视图将不可用，请升级到 4.26.0 及以上版本。",
+                "WebUI 视图将不可用，请升级到 4.26.0 及以上版本",
                 PLUGIN_NAME,
                 WEB_API_IMPORT_ERROR,
             )
@@ -1033,13 +1033,13 @@ class DashboardAPI:
         warnings: list[str] = []
         if umo:
             if profile.get("duplicate"):
-                warnings.append("检测到多个相同 UMO 的群配置，请先在插件配置面板合并。")
+                warnings.append("检测到多个相同 UMO 的群配置，请先在插件配置面板合并")
             if profile.get("note"):
                 warnings.append(str(profile["note"]))
             if not profile["exists"]:
-                warnings.append("该群还没有分群配置，当前显示并继承全局配置。")
+                warnings.append("该群还没有分群配置，当前显示并继承全局配置")
             if not per_group:
-                warnings.append("分群功能管理当前已关闭，分群配置不会生效。")
+                warnings.append("分群功能管理当前已关闭，分群配置不会生效")
         return {
             "scope": scope,
             "umo": umo,

@@ -27,21 +27,21 @@ DEFAULT_CATEGORIES = (
         "name": "广告引流",
         "description": "推广、联系方式、引流类关键词",
         "risk_level": "low",
-        "risk_note": "以关键词为主，误判风险较低；建议先启用并在命中测试中验证。",
+        "risk_note": "以关键词为主，误判风险较低；建议先启用并在命中测试中验证",
     },
     {
         "id": "cat_abuse",
         "name": "辱骂攻击",
         "description": "人身攻击、侮辱性表达",
         "risk_level": "high",
-        "risk_note": "包含大量正则，启用后可能增加消息处理耗时；建议先测试再启用。",
+        "risk_note": "包含大量正则，启用后可能增加消息处理耗时；建议先测试再启用",
     },
     {
         "id": "cat_porn",
         "name": "色情内容",
         "description": "色情、低俗及性相关内容",
         "risk_level": "medium",
-        "risk_note": "关键词覆盖有限，可能存在漏判，建议配合人工复核。",
+        "risk_note": "关键词覆盖有限，可能存在漏判，建议配合人工复核",
     },
 )
 DEFAULT_CATEGORY_MAP = {item["id"]: item for item in DEFAULT_CATEGORIES}
@@ -107,7 +107,7 @@ def _valid_pattern(pattern: str) -> bool:
 
 
 def parse_lexicon(content: str) -> tuple[list[str], list[str]]:
-    """解析 TXT/CSV/JSON：返回 (关键词, 正则表达式)。"""
+    """解析 TXT/CSV/JSON：返回 (关键词, 正则表达式)"""
     text = str(content or "").strip()
     if not text:
         return [], []
@@ -168,7 +168,7 @@ class LexiconStore:
             "enabled": False,
             "builtin": False,
             "risk_level": "low",
-            "risk_note": "自行新增的词库，建议先测试再启用。",
+            "risk_note": "自行新增的词库，建议先测试再启用",
             "words": [],
             "disabled_words": [],
             "rules": [],
@@ -703,7 +703,7 @@ class LexiconStore:
         return False
 
     def test(self, text: str, include_disabled: bool = False) -> dict[str, Any]:
-        """返回命中位置；不在界面展示命中的具体词。"""
+        """返回命中位置；不在界面展示命中的具体词"""
         source = str(text or "")
         hits: list[dict[str, Any]] = []
         for category in self._categories():

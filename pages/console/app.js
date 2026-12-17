@@ -8,7 +8,7 @@ const modalRoot = document.getElementById("modal-root");
 const toastRoot = document.getElementById("toast-root");
 
 const PLUGIN_NAME = "astrbot_plugin_qq_group_manage";
-const PLUGIN_VERSION = "3.2.3";
+const PLUGIN_VERSION = "3.2.4";
 const TAB_IDS = ["overview", "pending", "verify", "groups", "spam", "settings", "broadcast", "data", "lexicon", "menu"];
 
 const TABS = [
@@ -551,7 +551,7 @@ async function boot() {
   if (!bridge) {
     renderFatal(
       "未检测到 AstrBot 视图 bridge",
-      "请从 AstrBot WebUI → 插件 → QQ官机群管 → 可视化视图打开本页面，不要直接访问 HTML 文件。",
+      "请从 AstrBot WebUI → 插件 → QQ官机群管 → 可视化视图打开本页面，不要直接访问 HTML 文件",
     );
     return;
   }
@@ -847,7 +847,7 @@ async function openThemeDialog() {
     el(
       "p",
       { class: "theme-tip" },
-      "选择预设，或用取色器自定义。保存后会写入插件数据目录，下次打开自动恢复。建议选择中深色，保证按钮文字对比度。",
+      "选择预设，或用取色器自定义。保存后会写入插件数据目录，下次打开自动恢复。建议选择中深色，保证按钮文字对比度",
     ),
     el("div", { class: "theme-swatches" }, ...swatches),
     el(
@@ -870,7 +870,7 @@ async function openThemeDialog() {
 
   const saved = await showModal({
     title: "更改界面主题色",
-    description: "只改变这个控制台的强调色，不影响 AstrBot 其他页面。",
+    description: "只改变这个控制台的强调色，不影响 AstrBot 其他页面",
     iconName: "palette",
     confirmText: "保存主题",
     body,
@@ -957,7 +957,7 @@ async function navigate(tab, opts = {}) {
   if (state.tab === "settings" && tab !== "settings" && settingsDirty()) {
     const stay = await confirmAction(
       "离开配置页面？",
-      "当前有未保存的配置修改，离开后将丢失这些修改。",
+      "当前有未保存的配置修改，离开后将丢失这些修改",
       { confirmText: "仍然离开", danger: true },
     );
     if (!stay) return;
@@ -1103,7 +1103,7 @@ async function refreshCurrent(showToast = false, silent = false) {
   if (state.tab === "settings" && settingsDirty()) {
     const ok = await confirmAction(
       "刷新配置页面？",
-      "当前有未保存的配置修改，刷新后将丢失这些修改。",
+      "当前有未保存的配置修改，刷新后将丢失这些修改",
       { confirmText: "仍然刷新", danger: true },
     );
     if (!ok) return;
@@ -1267,11 +1267,11 @@ function renderOverview() {
         "p",
         {},
         runtime.per_group
-          ? "当前使用分群配置：每个群可以拥有独立的开关、词表与安全限制。"
-          : "当前使用全局配置：所有群共享同一套群管开关与安全限制。",
+          ? "当前使用分群配置：每个群可以拥有独立的开关、词表与安全限制"
+          : "当前使用全局配置：所有群共享同一套群管开关与安全限制",
         runtime.pending_count
-          ? ` 有 ${runtime.pending_count} 条入群申请等待处理。`
-          : " 暂无待处理申请。",
+          ? ` 有 ${runtime.pending_count} 条入群申请等待处理`
+          : " 暂无待处理申请",
       ),
       el(
         "div",
@@ -1408,7 +1408,7 @@ function renderOverview() {
               ),
             ),
           )
-        : emptyInline("inbox", "队列已清空", "新的入群申请会出现在这里。"),
+        : emptyInline("inbox", "队列已清空", "新的入群申请会出现在这里"),
     ),
   );
 
@@ -1467,7 +1467,7 @@ function renderOverview() {
               ),
             ),
           )
-        : emptyInline("badge-check", "暂无验证", "新成员进群并开启验证后会出现在这里。"),
+        : emptyInline("badge-check", "暂无验证", "新成员进群并开启验证后会出现在这里"),
     ),
   );
 
@@ -1529,7 +1529,7 @@ function renderOverview() {
               ),
             ),
           )
-        : emptyInline("users", "暂无群组", "群消息、入群申请、验证或群管操作后会记录群组。"),
+        : emptyInline("users", "暂无群组", "群消息、入群申请、验证或群管操作后会记录群组"),
     ),
   );
 
@@ -1635,7 +1635,7 @@ function featureBoard(features) {
     if (!groups.has(feature.category)) groups.set(feature.category, []);
     groups.get(feature.category).push(feature);
   }
-  if (!groups.size) return emptyInline("sparkles", "暂无功能数据", "插件加载后可查看功能状态。");
+  if (!groups.size) return emptyInline("sparkles", "暂无功能数据", "插件加载后可查看功能状态");
   return el(
     "div",
     { class: "feature-wrap" },
@@ -1803,7 +1803,7 @@ function renderPendingList() {
           { class: "empty" },
           el("div", { class: "empty-icon" }, icon("inbox", 24)),
           el("h3", {}, all.length ? "没有匹配的申请" : "所有申请都处理完了"),
-          el("p", {}, all.length ? "调整搜索或群组筛选后再试。" : "新的入群申请会自动出现在这里。"),
+          el("p", {}, all.length ? "调整搜索或群组筛选后再试" : "新的入群申请会自动出现在这里"),
         ),
       ),
     );
@@ -1933,7 +1933,7 @@ function pendingCard(item) {
 async function approvePending(item) {
   const ok = await confirmAction(
     "同意入群申请",
-    `确认同意 ${item.nickname || "该用户"} 加入 ${item.group_label}？审批结果会直接提交到 QQ。`,
+    `确认同意 ${item.nickname || "该用户"} 加入 ${item.group_label}？审批结果会直接提交到 QQ`,
     { iconName: "user-plus", confirmText: "同意入群" },
   );
   if (!ok) return;
@@ -1977,7 +1977,7 @@ async function deleteAllPending() {
   }
   const ok = await confirmAction(
     "一键删除待审记录",
-    `确定删除全部 ${total} 条后台待审记录？只清本地记录，不会同意或拒绝 QQ 群里的入群申请。`,
+    `确定删除全部 ${total} 条后台待审记录？只清本地记录，不会同意或拒绝 QQ 群里的入群申请`,
     { iconName: "trash", confirmText: "全部删除", danger: true },
   );
   if (!ok) return;
@@ -2101,7 +2101,7 @@ async function releaseAllVerifications() {
   }
   const ok = await confirmAction(
     "一键通过所有验证",
-    `确认通过当前筛选的 ${items.length} 名成员？验证失败被禁言的成员会同时尝试解禁；该操作不会影响其他筛选范围外的记录。`,
+    `确认通过当前筛选的 ${items.length} 名成员？验证失败被禁言的成员会同时尝试解禁；该操作不会影响其他筛选范围外的记录`,
     { iconName: "badge-check", confirmText: "全部通过" },
   );
   if (!ok) return;
@@ -2134,7 +2134,7 @@ function renderVerifyList() {
           { class: "empty" },
           el("div", { class: "empty-icon" }, icon("badge-check", 24)),
           el("h3", {}, all.length ? "没有匹配的验证" : "没有待处理的进群验证"),
-          el("p", {}, all.length ? "调整搜索或群组筛选后再试。" : "新成员进群并开启验证后会出现在这里。"),
+          el("p", {}, all.length ? "调整搜索或群组筛选后再试" : "新成员进群并开启验证后会出现在这里"),
         ),
       ),
     );
@@ -2218,7 +2218,7 @@ async function releaseVerification(item) {
   const ok = await confirmAction(
     "放行该成员",
     item.status === "failed"
-      ? `确认放行 ${item.member_short}？该成员当前处于验证失败状态，放行时会尝试解除禁言。`
+      ? `确认放行 ${item.member_short}？该成员当前处于验证失败状态，放行时会尝试解除禁言`
       : `确认放行 ${item.member_short}，跳过进群验证？`,
     { iconName: "shield-check", confirmText: "确认放行" },
   );
@@ -2229,7 +2229,7 @@ async function releaseVerification(item) {
 async function retryVerification(item) {
   const ok = await confirmAction(
     "重新发起验证",
-    `确认给 ${item.member_short} 重新出题？旧的题目和按钮会立即失效，答错次数清零。`,
+    `确认给 ${item.member_short} 重新出题？旧的题目和按钮会立即失效，答错次数清零`,
     { iconName: "refresh-cw", confirmText: "重新出题" },
   );
   if (!ok) return;
@@ -2280,7 +2280,7 @@ async function importGroups() {
     el(
       "p",
       { class: "muted" },
-      "选择 QQ 机器人后台导出的群列表压缩包（export.zip）。导入会以导出文件为准同步该机器人的群组：新增导出中的群，并移除导出中没有的群记录；其他机器人不受影响。",
+      "选择 QQ 机器人后台导出的群列表压缩包（export.zip）。导入会以导出文件为准同步该机器人的群组：新增导出中的群，并移除导出中没有的群记录；其他机器人不受影响",
     ),
     el("label", { class: "field" }, el("span", {}, "导出文件"), file),
     platforms.length > 1
@@ -2433,7 +2433,7 @@ function renderGroupList() {
   });
   if (!items.length) {
     container.replaceChildren(
-      emptyInline("users", "没有群组", "调整搜索条件，或等待插件记录群组。"),
+      emptyInline("users", "没有群组", "调整搜索条件，或等待插件记录群组"),
     );
     return;
   }
@@ -2529,7 +2529,7 @@ function renderGroupDetail() {
           { class: "empty" },
           el("div", { class: "empty-icon" }, icon("users", 24)),
           el("h3", {}, "选择一个群组"),
-          el("p", {}, "左侧列表会展示插件的群配置、待审申请和验证记录。"),
+          el("p", {}, "左侧列表会展示插件的群配置、待审申请和验证记录"),
         ),
       ),
     );
@@ -2653,7 +2653,7 @@ function renderGroupDetail() {
               ),
             ),
           )
-        : el("p", { class: "muted", style: "margin:0;font-size:11.5px" }, "本群还没有插件群管。"),
+        : el("p", { class: "muted", style: "margin:0;font-size:11.5px" }, "本群还没有插件群管"),
       adminInput(group),
     ),
   );
@@ -2785,7 +2785,7 @@ function adminInput(group) {
 async function removeAdmin(group, admin) {
   const ok = await confirmAction(
     "移除插件群管",
-    `确认移除 ${admin}？移除后该成员将失去本群插件群管权限。`,
+    `确认移除 ${admin}？移除后该成员将失去本群插件群管权限`,
     { iconName: "user-minus", confirmText: "移除", danger: true },
   );
   if (!ok) return;
@@ -2806,7 +2806,7 @@ async function restoreGroupInheritance(group) {
   const display = group.note || group.group_name || (group.group_uid ? `群 ${group.group_uid}` : group.label);
   const ok = await confirmAction(
     "恢复继承全局配置",
-    `确认让 ${display} 恢复继承全局配置？这会删除该群的独立配置，群管名单、待审记录和验证记录不会删除。`,
+    `确认让 ${display} 恢复继承全局配置？这会删除该群的独立配置，群管名单、待审记录和验证记录不会删除`,
     { iconName: "refresh-cw", confirmText: "恢复继承", danger: true },
   );
   if (!ok) return;
@@ -2863,13 +2863,13 @@ async function editGroupNote(group) {
     el(
       "p",
       { class: "field-hint", style: "margin:0 0 8px" },
-      "备注只用于控制台显示，方便你记住这个 group_openid 对应哪个 QQ 群；不会改变 AstrBot 识别群的方式。",
+      "备注只用于控制台显示，方便你记住这个 group_openid 对应哪个 QQ 群；不会改变 AstrBot 识别群的方式",
     ),
     input,
   );
   const saved = await showModal({
     title: group.note ? "编辑群备注" : "添加群备注",
-    description: "可以填 QQ 群号、群名或你能认出的任何标记；留空保存即可清除备注。",
+    description: "可以填 QQ 群号、群名或你能认出的任何标记；留空保存即可清除备注",
     iconName: "pencil",
     confirmText: "保存备注",
     body,
@@ -2889,7 +2889,7 @@ async function openGroupConfig(group) {
   if (!group.profile?.exists) {
     const ok = await confirmAction(
       "创建分群配置",
-      `将为 ${group.note || group.group_name || (group.group_uid ? `群 ${group.group_uid}` : group.label)} 创建独立配置，初始值复制当前全局配置。创建后该群不再跟随全局修改。`,
+      `将为 ${group.note || group.group_name || (group.group_uid ? `群 ${group.group_uid}` : group.label)} 创建独立配置，初始值复制当前全局配置。创建后该群不再跟随全局修改`,
       { iconName: "settings", confirmText: "创建并编辑" },
     );
     if (!ok) return;
@@ -3606,7 +3606,7 @@ function renderRiskRecall(target) {
     : emptyInline(
         "shield-check",
         "暂无风险撤回记录",
-        "开启违禁词、链接或二维码撤回后，被撤回的消息会显示在这里。",
+        "开启违禁词、链接或二维码撤回后，被撤回的消息会显示在这里",
       );
 
   const tableCard = el(
@@ -3704,7 +3704,7 @@ function renderRiskRecall(target) {
         { class: "field-list" },
         recallFieldRow(
           "撤回违禁词",
-          "消息命中「词库」中已启用的违禁词时自动撤回。",
+          "消息命中「词库」中已启用的违禁词时自动撤回",
           recallToggle(
             "撤回违禁词",
             Boolean(config.enable_keyword_recall),
@@ -3717,7 +3717,7 @@ function renderRiskRecall(target) {
         !groupScope
           ? recallFieldRow(
               "撤回后发送提醒",
-              "违禁词消息撤回成功后发送的文字，留空则不发送。",
+              "违禁词消息撤回成功后发送的文字，留空则不发送",
               recallTextInput(
                 config.keyword_recall_notice,
                 "留空则不发送提醒",
@@ -3730,7 +3730,7 @@ function renderRiskRecall(target) {
           : null,
         recallFieldRow(
           "撤回链接消息",
-          "消息文字中出现网址或域名时自动撤回。",
+          "消息文字中出现网址或域名时自动撤回",
           recallToggle(
             "撤回链接消息",
             Boolean(config.enable_link_recall),
@@ -3743,7 +3743,7 @@ function renderRiskRecall(target) {
         !groupScope
           ? recallFieldRow(
               "撤回后发送提醒",
-              "链接消息撤回成功后发送的文字，留空则不发送。",
+              "链接消息撤回成功后发送的文字，留空则不发送",
               recallTextInput(
                 config.link_recall_notice,
                 "留空则不发送提醒",
@@ -3756,7 +3756,7 @@ function renderRiskRecall(target) {
           : null,
         recallFieldRow(
           "撤回二维码图片",
-          "图片经识别为二维码时自动撤回，需要 zxing-cpp 依赖。",
+          "图片经识别为二维码时自动撤回，需要 zxing-cpp 依赖",
           recallToggle(
             "撤回二维码图片",
             Boolean(config.enable_qr_recall),
@@ -3769,7 +3769,7 @@ function renderRiskRecall(target) {
         !groupScope
           ? recallFieldRow(
               "撤回后发送提醒",
-              "二维码图片撤回成功后发送的文字，留空则不发送。",
+              "二维码图片撤回成功后发送的文字，留空则不发送",
               recallTextInput(
                 config.qr_recall_notice,
                 "留空则不发送提醒",
@@ -3785,8 +3785,8 @@ function renderRiskRecall(target) {
         "p",
         { class: "muted", style: "font-size:10.5px;margin-top:12px" },
         groupScope
-          ? "分群只配置三个撤回开关；撤回后发送提醒统一使用全局配置。"
-          : "链接提醒与二维码提醒分开保存；只有撤回成功时才会发送对应提醒。",
+          ? "分群只配置三个撤回开关；撤回后发送提醒统一使用全局配置"
+          : "链接提醒与二维码提醒分开保存；只有撤回成功时才会发送对应提醒",
       ),
     ),
   );
@@ -3804,7 +3804,7 @@ function renderRiskRecall(target) {
               el(
                 "span",
                 {},
-                "当前使用分群配置：可在下方切换全局或单个群的撤回设置。",
+                "当前使用分群配置：可在下方切换全局或单个群的撤回设置",
               ),
             )
           : null,
@@ -3965,7 +3965,7 @@ function renderSpam(host) {
           ),
         ),
       )
-    : emptyInline("activity", "暂无活跃追踪数据", "群成员发言后会在这里实时显示消息频率。");
+    : emptyInline("activity", "暂无活跃追踪数据", "群成员发言后会在这里实时显示消息频率");
 
   const trackCard = el(
     "section",
@@ -3988,7 +3988,7 @@ function renderSpam(host) {
             "div",
             { class: "banner is-info" },
             icon("info", 15),
-            el("span", {}, "刷屏监控当前未启用，开启后才会记录消息频率。"),
+            el("span", {}, "刷屏监控当前未启用，开启后才会记录消息频率"),
           ),
     ),
   );
@@ -4000,7 +4000,7 @@ function renderSpam(host) {
             "div",
             { class: "banner is-info" },
             icon("info", 15),
-            el("span", {}, "当前使用分群配置：各群可以单独设置刷屏监控开关与阈值。"),
+            el("span", {}, "当前使用分群配置：各群可以单独设置刷屏监控开关与阈值"),
           )
         : null,
       el("div", { class: "stack spam-stack" }, cards, limitCard, trackCard),
@@ -4055,11 +4055,11 @@ async function openDisclaimerModal({ accept = false } = {}) {
     el(
       "ul",
       { class: "disclaimer-points" },
-      el("li", {}, "本插件按“原样”提供，不承诺稳定性、准确性或持续可用。"),
-      el("li", {}, "撤回、禁言、踢人、审批等群管操作需获得群主或管理员授权。"),
-      el("li", {}, "关键词、正则、链接和二维码识别可能误判或漏判，请结合人工复核。"),
-      el("li", {}, "运行数据默认保存在本地，使用 LLM 功能时会受对应服务商隐私政策约束。"),
-      el("li", {}, "不得利用本插件从事违法违规、骚扰或其他违反群规的行为。"),
+      el("li", {}, "本插件按“原样”提供，不承诺稳定性、准确性或持续可用"),
+      el("li", {}, "撤回、禁言、踢人、审批等群管操作需获得群主或管理员授权"),
+      el("li", {}, "关键词、正则、链接和二维码识别可能误判或漏判，请结合人工复核"),
+      el("li", {}, "运行数据默认保存在本地，使用 LLM 功能时会受对应服务商隐私政策约束"),
+      el("li", {}, "不得利用本插件从事违法违规、骚扰或其他违反群规的行为"),
     ),
     el(
       "div",
@@ -4071,8 +4071,8 @@ async function openDisclaimerModal({ accept = false } = {}) {
   return showModal({
     title: accept ? "阅读并同意免责声明" : "免责声明",
     description: accept
-      ? "请先阅读声明要点，确认后再同意。"
-      : "完整免责声明请通过下方链接查看。",
+      ? "请先阅读声明要点，确认后再同意"
+      : "完整免责声明请通过下方链接查看",
     iconName: "book-open",
     confirmText: accept ? "我已阅读并同意" : "我已阅读",
     body,
@@ -4643,7 +4643,7 @@ async function openTemplateEditor(field) {
 
   const saved = await showModal({
     title: field.label,
-    description: field.hint || "编辑后可直接预览，保存后立即生效。",
+    description: field.hint || "编辑后可直接预览，保存后立即生效",
     iconName: "pencil",
     body: editor,
     confirmText: "保存此项",
@@ -4899,7 +4899,7 @@ async function resetSettings() {
   if (!settingsDirty()) return;
   const ok = await confirmAction(
     "撤销未保存的修改",
-    "所有尚未保存的修改都会恢复为上次保存的值。",
+    "所有尚未保存的修改都会恢复为上次保存的值",
     { confirmText: "撤销修改", danger: true },
   );
   if (!ok) return;
@@ -5001,7 +5001,7 @@ function renderBroadcast() {
           el(
             "div",
             {},
-            "会发送到插件已知的全部群。文字和图片分两条消息发送；图片需 PNG/JPG，最大 5MB。请先确认内容，发送后无法撤回所有群的消息。",
+            "会发送到插件已知的全部群。文字和图片分两条消息发送；图片需 PNG/JPG，最大 5MB。请先确认内容，发送后无法撤回所有群的消息",
           ),
         ),
         el(
@@ -5025,7 +5025,7 @@ function renderBroadcast() {
           ),
           image
             ? el("img", { class: "broadcast-image", src: image.dataUrl, alt: image.name })
-            : el("p", { class: "field-hint" }, "不选图片时只发文字；选图片后文字和图片都会发送。"),
+            : el("p", { class: "field-hint" }, "不选图片时只发文字；选图片后文字和图片都会发送"),
         ),
         result,
       ),
@@ -5096,7 +5096,7 @@ function lexiconSwitch(item) {
         if (!item.enabled && item.risk_level === "high") {
           const confirmed = await confirmAction(
             "启用高风险词库",
-            `${item.name}：${item.risk_note || "规则量较大，启用后可能影响性能。"} 确认启用？`,
+            `${item.name}：${item.risk_note || "规则量较大，启用后可能影响性能"} 确认启用？`,
             { iconName: "alert-triangle", confirmText: "仍然启用" },
           );
           if (!confirmed) {
@@ -5173,7 +5173,7 @@ function lexiconOverviewCard() {
           el(
             "p",
             { class: "lex-risk-note" },
-            item.risk_note || "启用前建议先进行命中测试。",
+            item.risk_note || "启用前建议先进行命中测试",
           ),
         ),
       ),
@@ -5184,7 +5184,7 @@ function lexiconOverviewCard() {
 function lexiconRows() {
   const lexicons = state.lexicons?.lexicons || [];
   if (!lexicons.length) {
-    return el("p", { class: "muted" }, "还没有词库。");
+    return el("p", { class: "muted" }, "还没有词库");
   }
   return el(
     "div",
@@ -5387,7 +5387,7 @@ async function editLexicon(item) {
     el(
       "p",
       { class: "muted" },
-      `「${data.category?.name || item.name}」共 ${words.length} 个关键词；勾选后可批量启用、停用或删除。`,
+      `「${data.category?.name || item.name}」共 ${words.length} 个关键词；勾选后可批量启用、停用或删除`,
     ),
     el(
       "div",
@@ -5445,11 +5445,11 @@ async function editLexicon(item) {
             ),
           ),
         )
-      : el("p", { class: "muted" }, "这个词库还没有关键词，可以在上方新增或上传词库。"),
+      : el("p", { class: "muted" }, "这个词库还没有关键词，可以在上方新增或上传词库"),
   );
   await showModal({
     title: "编辑词库关键词",
-    description: "勾选关键词后批量启用、停用或删除；词库总开关仍需在列表中开启。",
+    description: "勾选关键词后批量启用、停用或删除；词库总开关仍需在列表中开启",
     iconName: "pencil",
     confirmText: "完成",
     cancelText: "关闭",
@@ -5491,7 +5491,7 @@ function lexiconRuleRows() {
   const rules = allRules;
   const total = Number(state.lexicons?.rule_total) || allRules.length;
   if (!rules.length) {
-    return el("p", { class: "muted" }, "还没有正则规则。");
+    return el("p", { class: "muted" }, "还没有正则规则");
   }
   const table = el(
     "div",
@@ -5571,7 +5571,7 @@ function lexiconRuleRows() {
       ? el(
           "p",
           { class: "muted", style: "margin-top:8px" },
-          `共 ${total} 条正则规则，页面仅展示前 ${rules.length} 条；匹配时会使用全部规则。`,
+          `共 ${total} 条正则规则，页面仅展示前 ${rules.length} 条；匹配时会使用全部规则`,
         )
       : null,
   );
@@ -5623,7 +5623,7 @@ async function editLexiconRule(rule = null) {
   );
   return showModal({
     title: rule ? "编辑正则规则" : "新增正则规则",
-    description: "正则规则会与关键词一起参与违禁词命中测试和撤回判断。",
+    description: "正则规则会与关键词一起参与违禁词命中测试和撤回判断",
     iconName: "shield",
     confirmText: "保存规则",
     body,
@@ -5683,7 +5683,7 @@ async function lexiconExport(item) {
 async function lexiconDelete(item) {
   const confirmed = await confirmAction(
     "删除词库",
-    `确定删除「${item.name}」？其中的 ${item.count} 条关键词和 ${item.regex_count} 条正则规则会一起删除。`,
+    `确定删除「${item.name}」？其中的 ${item.count} 条关键词和 ${item.regex_count} 条正则规则会一起删除`,
     { confirmText: "删除", danger: true },
   );
   if (!confirmed) return;
@@ -5719,7 +5719,7 @@ function lexiconUploadCard() {
   if (!target.children.length) target.append(el("option", { value: "" }, "暂无词库"));
   const textarea = el("textarea", {
     rows: 6,
-    placeholder: "一行一条；支持 TXT / CSV / JSON；以 # 或 // 开头的行会忽略。",
+    placeholder: "一行一条；支持 TXT / CSV / JSON；以 # 或 // 开头的行会忽略",
   });
   const msg = el("span", { class: "lex-upload-msg" });
   const targetRow = el(
@@ -5744,7 +5744,7 @@ function lexiconUploadCard() {
           content = await file.files[0].text();
         }
         if (!content.trim()) {
-          msg.textContent = "先选择文件或粘贴词条。";
+          msg.textContent = "先选择文件或粘贴词条";
           return;
         }
         button.disabled = true;
@@ -5782,8 +5782,8 @@ function lexiconUploadCard() {
           .map((line) => line.trim())
           .filter((line) => line && !line.startsWith("#") && !line.startsWith("//"));
         msg.textContent = content.trim()
-          ? `当前内容约 ${lines.length} 行，上传后由服务端解析去重。`
-          : "先选择文件或粘贴词条。";
+          ? `当前内容约 ${lines.length} 行，上传后由服务端解析去重`
+          : "先选择文件或粘贴词条";
       },
     },
     "查看能解析多少条",
@@ -5841,7 +5841,7 @@ function lexiconTestCard() {
           });
           if (!data.count) {
             result.replaceChildren(
-              el("p", { class: "lex-test-ok" }, "没有命中任何词库规则。"),
+              el("p", { class: "lex-test-ok" }, "没有命中任何词库规则"),
             );
             return;
           }
@@ -5888,7 +5888,7 @@ function lexiconTestCard() {
             el(
               "p",
               { class: "lex-test-hint" },
-              "为保护词库内容，命中词本身不在页面展示。",
+              "为保护词库内容，命中词本身不在页面展示",
             ),
           );
         } catch (error) {
@@ -5957,7 +5957,7 @@ function renderLexicon() {
         "div",
         {},
         el("h2", { class: "card-title" }, "词库"),
-        el("p", { class: "card-subtitle" }, "管理关键词词库与正则规则，启用的规则会参与违禁词撤回。"),
+        el("p", { class: "card-subtitle" }, "管理关键词词库与正则规则，启用的规则会参与违禁词撤回"),
       ),
       el(
         "div",
@@ -6235,7 +6235,7 @@ function interlinkCard() {
       el(
         "p",
         { class: "interlink-note" },
-        "同进程直调，不走接口、不需要密钥；拨动开关即时保存。按钮名称和位置在左侧「按钮顺序」里改。",
+        "同进程直调，不走接口、不需要密钥；拨动开关即时保存。按钮名称和位置在左侧「按钮顺序」里改",
       ),
     ),
   );
@@ -6412,7 +6412,7 @@ function renderMenuEditor() {
   }
   const menu = data.menu || data.default;
   if (!menu) {
-    page.replaceChildren(el("p", { class: "muted" }, "菜单设置不可用。"));
+    page.replaceChildren(el("p", { class: "muted" }, "菜单设置不可用"));
     return;
   }
   const save = button(
@@ -6435,7 +6435,7 @@ function renderMenuEditor() {
         "div",
         {},
         el("h2", { class: "card-title" }, "菜单编辑"),
-        el("p", { class: "card-subtitle" }, "编辑 QQ/钉钉菜单的标题、说明文字、按钮名称和顺序。"),
+        el("p", { class: "card-subtitle" }, "编辑 QQ/钉钉菜单的标题、说明文字、按钮名称和顺序"),
       ),
       el("div", { class: "lex-head-actions" }, reset, save),
     ),
@@ -6471,7 +6471,7 @@ async function saveMenuSettings() {
 async function resetMenuSettings() {
   const ok = await confirmAction(
     "恢复默认菜单？",
-    "标题、说明文字、按钮名称和顺序都会恢复为默认值。",
+    "标题、说明文字、按钮名称和顺序都会恢复为默认值",
     { confirmText: "恢复默认", danger: true },
   );
   if (!ok) return;
@@ -6501,21 +6501,21 @@ function renderData() {
       dataCard(
       "database",
       "运行数据快照",
-      "导出 state.json，包含待审映射、审批完成标记、群管名单与验证记录。文件可能包含成员 OpenID，请妥善保管。",
+      "导出 state.json，包含待审映射、审批完成标记、群管名单与验证记录。文件可能包含成员 OpenID，请妥善保管",
       "导出 state.json",
       () => downloadState(),
     ),
     dataCard(
       "file-json",
       "插件配置快照",
-      "以 JSON 形式导出当前完整配置，便于迁移、备份或排查配置问题。此操作不会修改运行中的配置。",
+      "以 JSON 形式导出当前完整配置，便于迁移、备份或排查配置问题。此操作不会修改运行中的配置",
       "导出配置 JSON",
       () => downloadConfig(),
     ),
     dataCard(
       "upload",
       "安全导入运行数据",
-      "导入 state.json 前会先校验结构、显示影响范围，并自动备份当前运行数据；可选择合并或覆盖。",
+      "导入 state.json 前会先校验结构、显示影响范围，并自动备份当前运行数据；可选择合并或覆盖",
       "选择 state.json",
       () => pickStateImport(),
       "upload",
@@ -6523,7 +6523,7 @@ function renderData() {
     dataCard(
       "upload",
       "安全导入配置快照",
-      "导入插件配置前会校验布局版本和分群 UMO，并自动备份当前配置；不会接受不匹配的快照。",
+      "导入插件配置前会校验布局版本和分群 UMO，并自动备份当前配置；不会接受不匹配的快照",
       "选择配置 JSON",
       () => pickConfigImport(),
       "upload",
@@ -6557,12 +6557,12 @@ function renderData() {
       el(
         "p",
         {},
-        "本视图运行在 AstrBot Dashboard 的受限 iframe 中，不能读取 Dashboard Cookie 或 LocalStorage；所有操作都通过 bridge 转发到插件后端，并由 Dashboard 会话鉴权。",
+        "本视图运行在 AstrBot Dashboard 的受限 iframe 中，不能读取 Dashboard Cookie 或 LocalStorage；所有操作都通过 bridge 转发到插件后端，并由 Dashboard 会话鉴权",
       ),
       el(
         "p",
         {},
-        "建议只在受信任的网络环境开放 Dashboard，并定期备份 data/plugin_data/astrbot_plugin_qq_group_manage/state.json。",
+        "建议只在受信任的网络环境开放 Dashboard，并定期备份 data/plugin_data/astrbot_plugin_qq_group_manage/state.json",
       ),
       button(
         "打开视图配置",
@@ -6589,7 +6589,7 @@ function panelImageCard() {
     el(
       "p",
       {},
-      "为「功能列表」「使用指南」「获取帮助」上传图片，群成员点击群管面板按钮时发送。PNG/JPG，最大 5MB。",
+      "为「功能列表」「使用指南」「获取帮助」上传图片，群成员点击群管面板按钮时发送。PNG/JPG，最大 5MB",
     ),
     el("div", { class: "panel-image-grid", id: "panel-image-slots" }, el("p", { class: "muted" }, "加载中……")),
   );
@@ -6815,7 +6815,7 @@ async function openImportConfirm(kind, data, preview) {
       el(
         "div",
         {},
-        "导入前会自动备份当前数据。覆盖模式会用快照替换对应的现有记录，请确认这是你要的效果。",
+        "导入前会自动备份当前数据。覆盖模式会用快照替换对应的现有记录，请确认这是你要的效果",
       ),
     ),
     el("div", { class: "kv-list", style: "margin-bottom:12px" }, ...importSummary(kind, preview).map((line) => kvRow(line.split("：")[0], line.split("：").slice(1).join("：")))),
@@ -6824,7 +6824,7 @@ async function openImportConfirm(kind, data, preview) {
   );
   const result = await showModal({
     title: kind === "state" ? "导入运行数据" : "导入插件配置",
-    description: "请选择导入模式；完成后视图会自动刷新。",
+    description: "请选择导入模式；完成后视图会自动刷新",
     iconName: "upload",
     confirmText: "确认导入",
     body,
