@@ -8,7 +8,7 @@ const modalRoot = document.getElementById("modal-root");
 const toastRoot = document.getElementById("toast-root");
 
 const PLUGIN_NAME = "astrbot_plugin_qq_group_manage";
-const PLUGIN_VERSION = "3.2.4";
+const PLUGIN_VERSION = "3.2.5";
 const TAB_IDS = ["overview", "pending", "verify", "groups", "spam", "settings", "broadcast", "data", "lexicon", "menu"];
 
 const TABS = [
@@ -25,6 +25,9 @@ const TABS = [
 ];
 
 const DEFAULT_THEME_COLOR = "#6d5dfc";
+const DEFAULT_WALLPAPER_OPACITY = 60;
+const DEFAULT_WALLPAPER_BLUR = 8;
+const WALLPAPER_MAX_BYTES = 8 * 1024 * 1024;
 const PRESET_THEMES = [
   { name: "AstrBot 紫", color: "#6d5dfc" },
   { name: "深海蓝", color: "#2f7cf6" },
@@ -136,6 +139,7 @@ const state = {
   tab: "overview",
   context: null,
   themeColor: "",
+  wallpaper: { url: "", opacity: DEFAULT_WALLPAPER_OPACITY, blur: DEFAULT_WALLPAPER_BLUR },
   overview: null,
   pending: null,
   verifications: null,
@@ -570,10 +574,29 @@ async function boot() {
   try {
     const preferences = await apiGet("ui/preferences");
     state.themeColor = preferences?.theme_color || "";
+    state.wallpaper.opacity = clampNumber(
+      preferences?.wallpaper_opacity,
+      0,
+      100,
+      DEFAULT_WALLPAPER_OPACITY,
+    );
+    state.wallpaper.blur = clampNumber(
+      preferences?.wallpaper_blur,
+      0,
+      40,
+      DEFAULT_WALLPAPER_BLUR,
+    );
   } catch {
     state.themeColor = "";
   }
   applyThemeColor(state.themeColor);
+  try {
+    const wallpaper = await apiGet("ui/wallpaper");
+    state.wallpaper.url = wallpaper?.exists ? String(wallpaper.preview || "") : "";
+  } catch {
+    state.wallpaper.url = "";
+  }
+  applyWallpaper(state.wallpaper);
   renderShell();
   bindGlobalEvents();
   try {
@@ -659,6 +682,17 @@ function renderShell() {
               el("span", { class: "status-dot" }),
               el("span", { id: "status-text" }, "连接中"),
             ),
+            button(
+              "检查更新",
+              {
+                className: "btn btn-ghost btn-sm topbar-update",
+                id: "update-plugin-button",
+                title: "检查 GitHub 最新版本，不会自动下载或覆盖插件",
+                onClick: () => checkPluginUpdate(),
+              },
+              icon("refresh-cw", 13),
+              el("span", {}, "检查更新"),
+            ),
             iconButton("palette", "更改界面主题色", () => openThemeDialog(), {
               className: "icon-btn",
             }),
@@ -698,21 +732,11 @@ function renderShell() {
             ),
           ),
         ),
-        button(
-          "检查更新",
-          {
-            className: "btn btn-ghost btn-sm tabs-update",
-            id: "update-plugin-button",
-            title: "检查 GitHub 最新版本，不会自动下载或覆盖插件",
-            onClick: () => checkPluginUpdate(),
-          },
-          icon("refresh-cw", 13),
-          el("span", {}, "检查更新"),
-        ),
       ),
       el("main", { class: "page", id: "page", "aria-live": "polite" }),
     ),
   );
+  app.appendChild(el("div", { class: "app-wallpaper", id: "app-wallpaper" }));
   updateActiveTab();
 }
 
@@ -764,6 +788,30 @@ function applyThemeColor(color) {
   const root = document.documentElement;
   if (color) root.style.setProperty("--brand", color);
   else root.style.removeProperty("--brand");
+}
+
+function clampNumber(value, min, max, fallback) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(number)));
+}
+
+function applyWallpaper(wallpaper) {
+  const root = document.documentElement;
+  const url = String(wallpaper?.url || "");
+  const opacity = clampNumber(wallpaper?.opacity, 0, 100, DEFAULT_WALLPAPER_OPACITY);
+  const blur = clampNumber(wallpaper?.blur, 0, 40, DEFAULT_WALLPAPER_BLUR);
+  if (url) {
+    root.style.setProperty("--wallpaper-url", `url("${url}")`);
+    root.style.setProperty("--wallpaper-opacity", String(opacity / 100));
+    root.style.setProperty("--wallpaper-blur", `${blur}px`);
+    root.classList.add("has-wallpaper");
+  } else {
+    root.style.removeProperty("--wallpaper-url");
+    root.style.removeProperty("--wallpaper-opacity");
+    root.style.removeProperty("--wallpaper-blur");
+    root.classList.remove("has-wallpaper");
+  }
 }
 
 async function checkPluginUpdate() {
@@ -841,6 +889,89 @@ async function openThemeDialog() {
   colorInput.addEventListener("input", () => setDraft(colorInput.value));
   setDraft(draft);
 
+  let wallpaperUrl = state.wallpaper.url || "";
+  let wallpaperUpload = null;
+  let wallpaperRemoved = false;
+  const wallpaperThumb = el("div", { class: "theme-wallpaper-thumb" });
+  const wallpaperHint = el("p", { class: "field-hint" }, "未导入壁纸，背景保持原来的渐变色");
+  const wallpaperRemove = button(
+    "移除壁纸",
+    {
+      className: "btn btn-ghost btn-sm hidden",
+      onClick: () => {
+        wallpaperUrl = "";
+        wallpaperUpload = null;
+        wallpaperRemoved = true;
+        syncWallpaper();
+      },
+    },
+    icon("trash", 13),
+    el("span", {}, "移除壁纸"),
+  );
+
+  function syncWallpaper() {
+    wallpaperThumb.replaceChildren(
+      wallpaperUrl
+        ? el("img", { src: wallpaperUrl, alt: "当前壁纸" })
+        : el("div", { class: "theme-wallpaper-empty" }, icon("image", 20), el("span", {}, "未导入壁纸")),
+    );
+    wallpaperThumb.classList.toggle("is-empty", !wallpaperUrl);
+    wallpaperRemove.classList.toggle("hidden", !wallpaperUrl);
+    wallpaperHint.textContent = wallpaperUpload
+      ? `待保存：${wallpaperUpload.name} · ${Math.round(wallpaperUpload.size / 1024)} KB`
+      : wallpaperUrl
+        ? "已经保存到插件数据目录，下次打开自动恢复"
+        : "未导入壁纸，背景保持原来的渐变色";
+    applyWallpaper({
+      url: wallpaperUrl,
+      opacity: Number(opacityInput.value),
+      blur: Number(blurInput.value),
+    });
+  }
+
+  const opacityInput = el("input", {
+    type: "range",
+    class: "theme-range",
+    min: "0",
+    max: "100",
+    step: "1",
+    value: String(clampNumber(state.wallpaper.opacity, 0, 100, DEFAULT_WALLPAPER_OPACITY)),
+    "aria-label": "壁纸透明度",
+  });
+  const opacityValue = el("span", { class: "theme-range-value" });
+  const blurInput = el("input", {
+    type: "range",
+    class: "theme-range",
+    min: "0",
+    max: "40",
+    step: "1",
+    value: String(clampNumber(state.wallpaper.blur, 0, 40, DEFAULT_WALLPAPER_BLUR)),
+    "aria-label": "壁纸模糊度",
+  });
+  const blurValue = el("span", { class: "theme-range-value" });
+
+  function syncRangeLabels() {
+    opacityValue.textContent = `${opacityInput.value}%`;
+    blurValue.textContent = `${blurInput.value} px`;
+  }
+  syncRangeLabels();
+  opacityInput.addEventListener("input", () => {
+    syncRangeLabels();
+    applyWallpaper({
+      url: wallpaperUrl,
+      opacity: Number(opacityInput.value),
+      blur: Number(blurInput.value),
+    });
+  });
+  blurInput.addEventListener("input", () => {
+    syncRangeLabels();
+    applyWallpaper({
+      url: wallpaperUrl,
+      opacity: Number(opacityInput.value),
+      blur: Number(blurInput.value),
+    });
+  });
+
   const body = el(
     "div",
     { class: "theme-dialog" },
@@ -866,7 +997,94 @@ async function openThemeDialog() {
       ),
     ),
     preview,
+    el("div", { class: "theme-divider" }),
+    el(
+      "div",
+      { class: "theme-section-head" },
+      el(
+        "div",
+        {},
+        el("p", { class: "theme-section-title" }, "界面壁纸"),
+        el(
+          "p",
+          { class: "theme-tip" },
+          "导入一张图片铺满控制台背景，PNG / JPG，最大 8MB，会自动压缩到 1920 宽",
+        ),
+      ),
+      el(
+        "div",
+        { class: "theme-wallpaper-actions" },
+        button(
+          "导入壁纸",
+          { className: "btn btn-sm", onClick: () => pickWallpaper() },
+          icon("upload", 13),
+          el("span", {}, wallpaperUrl ? "替换壁纸" : "导入壁纸"),
+        ),
+        wallpaperRemove,
+      ),
+    ),
+    wallpaperThumb,
+    wallpaperHint,
+    el(
+      "div",
+      { class: "theme-sliders" },
+      el(
+        "div",
+        { class: "theme-slider-row" },
+        el("span", { class: "theme-slider-label" }, "透明度"),
+        opacityInput,
+        opacityValue,
+      ),
+      el(
+        "div",
+        { class: "theme-slider-row" },
+        el("span", { class: "theme-slider-label" }, "模糊度"),
+        blurInput,
+        blurValue,
+      ),
+    ),
   );
+
+  function pickWallpaper() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg,image/webp";
+    input.style.display = "none";
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      input.remove();
+      if (!file) return;
+      if (file.size > WALLPAPER_MAX_BYTES) {
+        toast("壁纸不能超过 8MB", "error");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const rawUrl = String(reader.result || "");
+        const image = new Image();
+        image.onload = () => {
+          const preview = shrinkWallpaper(image, rawUrl, file.type);
+          wallpaperUrl = preview.url;
+          wallpaperUpload = {
+            name: preview.name,
+            mime: preview.mime,
+            data: preview.url.split(",", 2)[1] || "",
+            size: preview.size,
+          };
+          wallpaperRemoved = false;
+          syncWallpaper();
+        };
+        image.onerror = () => toast("读取图片失败", "error");
+        image.src = rawUrl;
+      };
+      reader.onerror = () => toast("读取图片失败", "error");
+      reader.readAsDataURL(file);
+    });
+    document.body.appendChild(input);
+    input.click();
+  }
+
+  syncWallpaper();
 
   const saved = await showModal({
     title: "更改界面主题色",
@@ -875,16 +1093,65 @@ async function openThemeDialog() {
     confirmText: "保存主题",
     body,
     onConfirm: async () => {
+      if (wallpaperRemoved) {
+        await apiPost("ui/wallpaper/delete", {});
+      } else if (wallpaperUpload) {
+        await apiPost("ui/wallpaper/save", {
+          name: wallpaperUpload.name,
+          mime: wallpaperUpload.mime,
+          data: wallpaperUpload.data,
+        });
+      }
       const result = await apiPost("ui/preferences/save", {
         theme_color: draft,
+        wallpaper_opacity: Number(opacityInput.value),
+        wallpaper_blur: Number(blurInput.value),
       });
       state.themeColor = result?.theme_color || "";
+      state.wallpaper = {
+        url: wallpaperUrl,
+        opacity: Number(result?.wallpaper_opacity ?? opacityInput.value),
+        blur: Number(result?.wallpaper_blur ?? blurInput.value),
+      };
       applyThemeColor(state.themeColor);
-      toast("主题色已更新");
+      applyWallpaper(state.wallpaper);
+      toast("界面设置已更新");
       return true;
     },
   });
-  if (!saved) applyThemeColor(previous);
+  if (!saved) {
+    applyThemeColor(previous);
+    applyWallpaper(state.wallpaper);
+  }
+}
+
+function shrinkWallpaper(image, rawUrl, mime) {
+  const maxWidth = 1920;
+  const width = image.naturalWidth || image.width;
+  const height = image.naturalHeight || image.height;
+  if (width <= maxWidth && rawUrl.length < 1200 * 1024) {
+    return {
+      url: rawUrl,
+      mime: mime === "image/webp" ? "image/jpeg" : mime || "image/jpeg",
+      name: mime === "image/png" ? "wallpaper.png" : "wallpaper.jpg",
+      size: Math.round(rawUrl.length * 0.75),
+    };
+  }
+  const scale = Math.min(1, maxWidth / Math.max(1, width));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#0e1016";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const url = canvas.toDataURL("image/jpeg", 0.86);
+  return {
+    url,
+    mime: "image/jpeg",
+    name: "wallpaper.jpg",
+    size: Math.round((url.split(",", 2)[1] || "").length * 0.75),
+  };
 }
 
 function updateActiveTab() {
@@ -2907,13 +3174,59 @@ async function openGroupConfig(group) {
   await navigate("settings");
 }
 
-async function copyText(value) {
+function legacyCopyText(text) {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.top = "-2000px";
+  area.style.left = "-2000px";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  let ok = false;
   try {
-    await navigator.clipboard.writeText(String(value));
-    toast("已复制到剪贴板");
+    area.select();
+    area.setSelectionRange(0, text.length);
+    ok = document.execCommand("copy");
   } catch {
-    toast("复制失败，请手动选择文本", "warning");
+    ok = false;
   }
+  document.body.removeChild(area);
+  return ok;
+}
+
+function selectTextNode(node) {
+  if (!node) return;
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  } catch {
+    /* 选区不可用就算了，用户仍可手动拖选 */
+  }
+}
+
+async function copyText(value, fallbackNode) {
+  const text = String(value);
+  let ok = false;
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      ok = false;
+    }
+  }
+  // 插件视图在 iframe 里，没拿到剪贴板权限时退回 execCommand
+  if (!ok) ok = legacyCopyText(text);
+  if (ok) {
+    toast("已复制到剪贴板");
+    return;
+  }
+  selectTextNode(fallbackNode);
+  toast("浏览器不允许自动复制，已选中文本，请按 Ctrl + C", "warning");
 }
 
 /* ------------------------------------------------------------------ */
@@ -4034,12 +4347,13 @@ async function setDisclaimerAccepted(accepted, node = null) {
 async function openDisclaimerModal({ accept = false } = {}) {
   const url =
     state.disclaimer?.url || "https://docs.qq.com/doc/DZE94aXRTbGppaUtn";
+  const urlCode = el("code", { class: "disclaimer-url" }, url);
   const copy = el(
     "button",
     {
       class: "btn btn-ghost btn-sm",
       type: "button",
-      onclick: () => copyText(url),
+      onclick: () => copyText(url, urlCode),
     },
     icon("copy", 13),
     el("span", {}, "复制完整链接"),
@@ -4061,12 +4375,7 @@ async function openDisclaimerModal({ accept = false } = {}) {
       el("li", {}, "运行数据默认保存在本地，使用 LLM 功能时会受对应服务商隐私政策约束"),
       el("li", {}, "不得利用本插件从事违法违规、骚扰或其他违反群规的行为"),
     ),
-    el(
-      "div",
-      { class: "disclaimer-url-row" },
-      el("code", { class: "disclaimer-url" }, url),
-      copy,
-    ),
+      el("div", { class: "disclaimer-url-row" }, urlCode, copy),
   );
   return showModal({
     title: accept ? "阅读并同意免责声明" : "免责声明",
@@ -6445,7 +6754,9 @@ function renderMenuEditor() {
       menuEditorCard(menu),
       el("div", { class: "menu-side" }, menuPreview(menu), interlinkCard()),
     ),
+    el("div", { class: "menu-panel-images" }, panelImageCard()),
   );
+  loadPanelImages();
 }
 
 async function saveMenuSettings() {
@@ -6528,7 +6839,6 @@ function renderData() {
       () => pickConfigImport(),
       "upload",
     ),
-    panelImageCard(),
     el(
       "section",
       { class: "data-card" },
@@ -6577,7 +6887,6 @@ function renderData() {
     ),
     footer(),
   );
-  loadPanelImages();
 }
 
 function panelImageCard() {

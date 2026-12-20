@@ -38,6 +38,7 @@ from .menu import (
 )
 from .panel import (
     PANEL_IMAGE_KEYS,
+    WALLPAPER_KEY,
     delete_image,
     image_data_url,
     image_meta,
@@ -64,7 +65,7 @@ except Exception as exc:  # pragma: no cover - 仅在旧的 AstrBot 上触发
 
 PLUGIN_NAME = "astrbot_plugin_qq_group_manage"
 PLUGIN_DISPLAY_NAME = "QQ官机群管"
-PLUGIN_VERSION = "3.2.4"
+PLUGIN_VERSION = "3.2.5"
 DISCLAIMER_URL = "https://docs.qq.com/doc/DZE94aXRTbGppaUtn"
 GITHUB_RELEASE_API = (
     "https://api.github.com/repos/1023286457/"
@@ -176,6 +177,16 @@ STATUS_LABELS = {
     "failed": "验证失败",
 }
 THEME_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+WALLPAPER_DEFAULT_OPACITY = 60
+WALLPAPER_DEFAULT_BLUR = 8
+
+
+def _clamp_int_text(value: Any, low: int, high: int, default: int) -> int:
+    try:
+        number = int(round(float(value)))
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, number))
 
 
 class DashboardError(Exception):
@@ -339,6 +350,9 @@ class DashboardAPI:
                 ["POST"],
                 "保存界面偏好",
             ),
+            ("ui/wallpaper", self.get_ui_wallpaper, ["GET"], "读取界面壁纸"),
+            ("ui/wallpaper/save", self.save_ui_wallpaper, ["POST"], "保存界面壁纸"),
+            ("ui/wallpaper/delete", self.delete_ui_wallpaper, ["POST"], "删除界面壁纸"),
             ("export/state", self.export_state, ["GET"], "导出运行数据"),
             ("export/config", self.export_config, ["GET"], "导出插件配置"),
             ("import/preview", self.import_preview, ["POST"], "预览安全导入"),
@@ -2960,7 +2974,23 @@ class DashboardAPI:
             color = preferences.get("theme_color", "")
             if color and not THEME_COLOR_RE.fullmatch(color):
                 color = ""
-            return json_response({"theme_color": color})
+            return json_response(
+                {
+                    "theme_color": color,
+                    "wallpaper_opacity": _clamp_int_text(
+                        preferences.get("wallpaper_opacity"),
+                        0,
+                        100,
+                        WALLPAPER_DEFAULT_OPACITY,
+                    ),
+                    "wallpaper_blur": _clamp_int_text(
+                        preferences.get("wallpaper_blur"),
+                        0,
+                        40,
+                        WALLPAPER_DEFAULT_BLUR,
+                    ),
+                }
+            )
         except Exception as exc:
             return self._error(exc, "读取界面偏好失败")
 
@@ -2969,20 +2999,109 @@ class DashboardAPI:
             payload = await request.json(default={})
             if not isinstance(payload, dict):
                 raise DashboardError("请求体格式不正确")
-            color = str(payload.get("theme_color") or "").strip()
-            if color and not THEME_COLOR_RE.fullmatch(color):
-                raise DashboardError("主题色必须是 #RRGGBB 格式")
-            color = color.lower()
-            self.plugin.storage.set_ui_preferences({"theme_color": color})
+            current = self.plugin.storage.ui_preferences()
+            updates: dict[str, str] = {}
+            if "theme_color" in payload:
+                color = str(payload.get("theme_color") or "").strip()
+                if color and not THEME_COLOR_RE.fullmatch(color):
+                    raise DashboardError("主题色必须是 #RRGGBB 格式")
+                updates["theme_color"] = color.lower()
+            for field, limit in (("wallpaper_opacity", 100), ("wallpaper_blur", 40)):
+                if field not in payload:
+                    continue
+                try:
+                    number = int(round(float(payload.get(field))))
+                except (TypeError, ValueError) as exc:
+                    raise DashboardError(f"{field} 必须是数字") from exc
+                updates[field] = str(max(0, min(limit, number)))
+            if updates:
+                self.plugin.storage.set_ui_preferences(updates)
+            merged = {**current, **updates}
             return json_response(
                 {
                     "ok": True,
-                    "theme_color": color,
-                    "message": "主题色已保存",
+                    "theme_color": merged.get("theme_color", ""),
+                    "wallpaper_opacity": _clamp_int_text(
+                        merged.get("wallpaper_opacity"),
+                        0,
+                        100,
+                        WALLPAPER_DEFAULT_OPACITY,
+                    ),
+                    "wallpaper_blur": _clamp_int_text(
+                        merged.get("wallpaper_blur"),
+                        0,
+                        40,
+                        WALLPAPER_DEFAULT_BLUR,
+                    ),
+                    "message": "界面设置已保存",
                 }
             )
         except Exception as exc:
             return self._error(exc, "保存界面偏好失败")
+
+    async def get_ui_wallpaper(self) -> Any:
+        try:
+            meta = image_meta(self.plugin.storage).get(WALLPAPER_KEY)
+            item = meta if isinstance(meta, dict) else {}
+            exists = bool(item) and bool(item.get("file"))
+            return json_response(
+                {
+                    "exists": exists,
+                    "name": str(item.get("name") or ""),
+                    "size": int(item.get("size") or 0),
+                    "preview": image_data_url(self.plugin.storage, WALLPAPER_KEY)
+                    if exists
+                    else "",
+                }
+            )
+        except Exception as exc:
+            return self._error(exc, "读取界面壁纸失败")
+
+    async def save_ui_wallpaper(self) -> Any:
+        try:
+            payload = await request.json(default={})
+            if not isinstance(payload, dict):
+                raise DashboardError("请求体格式不正确")
+            mime = str(payload.get("mime") or "").strip().lower()
+            if mime not in {"image/png", "image/jpeg", "image/jpg"}:
+                raise DashboardError("壁纸只支持 PNG 或 JPG 图片")
+            raw_data = str(payload.get("data") or "").strip()
+            if raw_data.startswith("data:") and "," in raw_data:
+                raw_data = raw_data.split(",", 1)[1]
+            try:
+                raw = base64.b64decode(raw_data, validate=True)
+            except Exception as exc:
+                raise DashboardError("图片数据不是有效的 Base64") from exc
+            save_image(
+                self.plugin.storage,
+                WALLPAPER_KEY,
+                raw,
+                mime,
+                str(payload.get("name") or "wallpaper.jpg"),
+            )
+            return json_response(
+                {
+                    "ok": True,
+                    "size": len(raw),
+                    "preview": image_data_url(self.plugin.storage, WALLPAPER_KEY),
+                    "message": "壁纸已保存",
+                }
+            )
+        except Exception as exc:
+            return self._error(exc, "保存界面壁纸失败")
+
+    async def delete_ui_wallpaper(self) -> Any:
+        try:
+            changed = delete_image(self.plugin.storage, WALLPAPER_KEY)
+            return json_response(
+                {
+                    "ok": True,
+                    "changed": changed,
+                    "message": "壁纸已移除" if changed else "本来就没有壁纸",
+                }
+            )
+        except Exception as exc:
+            return self._error(exc, "删除界面壁纸失败")
 
     # ------------------------------------------------------------------
     # Handler: 安全导入

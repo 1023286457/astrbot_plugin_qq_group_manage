@@ -28,6 +28,11 @@ PANEL_BUTTON_RE = re.compile(
     r"^qqpanel:(features|guide|help|manage|group_help|status|audit|verify|keyword|qr|link|noop)(?::(on|off))?$"
 )
 PANEL_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+
+# 界面壁纸和群管面板图片共用同一套存储（插件数据目录 panel-images），
+# 但不属于面板按钮图片，单独用一个 key 和更大的体积上限。
+WALLPAPER_KEY = "wallpaper"
+WALLPAPER_MAX_BYTES = 8 * 1024 * 1024
 _MIME_SUFFIX = {"image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg"}
 
 
@@ -151,7 +156,7 @@ def save_image(
     mime: str,
     name: str,
 ) -> dict[str, Any]:
-    if key not in PANEL_IMAGE_KEYS:
+    if key != WALLPAPER_KEY and key not in PANEL_IMAGE_KEYS:
         raise ValueError("不支持的图片类型")
     mime = str(mime or "").strip().lower()
     if mime == "image/jpg":
@@ -160,8 +165,11 @@ def save_image(
         raise ValueError("只支持 PNG 或 JPG 图片")
     if not raw:
         raise ValueError("图片内容为空")
-    if len(raw) > PANEL_IMAGE_MAX_BYTES:
-        raise ValueError("图片不能超过 5MB")
+    limit = WALLPAPER_MAX_BYTES if key == WALLPAPER_KEY else PANEL_IMAGE_MAX_BYTES
+    if len(raw) > limit:
+        raise ValueError(
+            "壁纸不能超过 8MB" if key == WALLPAPER_KEY else "图片不能超过 5MB"
+        )
     directory = image_dir(storage)
     directory.mkdir(parents=True, exist_ok=True)
     suffix = _MIME_SUFFIX[mime]
