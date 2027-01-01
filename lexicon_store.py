@@ -106,13 +106,57 @@ def _valid_pattern(pattern: str) -> bool:
     return True
 
 
-def parse_lexicon(content: str) -> tuple[list[str], list[str]]:
-    """解析 TXT/CSV/JSON：返回 (关键词, 正则表达式)"""
+def _clean_rule_items(
+    values: Any, valid_words: set[str] | None = None
+) -> list[dict[str, Any]]:
+    if not isinstance(values, list):
+        return []
+    result: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in values:
+        if not isinstance(item, dict):
+            continue
+        pattern = str(
+            item.get("pattern") or item.get("regex") or ""
+        ).strip()
+        if (
+            not pattern
+            or len(pattern) > MAX_PATTERN_LENGTH
+            or not _valid_pattern(pattern)
+            or pattern in seen
+        ):
+            continue
+        source_word = _clean_text(
+            item.get("source_word") or item.get("keyword") or "",
+            MAX_WORD_LENGTH,
+        )
+        if valid_words is not None and source_word not in valid_words:
+            source_word = ""
+        seen.add(pattern)
+        result.append(
+            {
+                "name": _clean_text(item.get("name"), 40),
+                "pattern": pattern,
+                "description": _clean_text(item.get("description"), 120),
+                "enabled": bool(item.get("enabled", True)),
+                "source_word": source_word,
+            }
+        )
+        if len(result) >= MAX_RULES:
+            break
+    return result
+
+
+def parse_lexicon(
+    content: str,
+) -> tuple[list[str], list[str], list[dict[str, Any]]]:
+    """解析 TXT/CSV/JSON：返回 (关键词, 正则表达式, 结构化正则规则)"""
     text = str(content or "").strip()
     if not text:
-        return [], []
+        return [], [], []
     literals: list[str] = []
     regexes: list[str] = []
+    rule_items: list[dict[str, Any]] = []
 
     if text.startswith(("{", "[")):
         try:
@@ -125,9 +169,10 @@ def parse_lexicon(content: str) -> tuple[list[str], list[str]]:
                 patterns = data.get("regex") or data.get("regexes") or data.get("patterns")
                 literals.extend(_clean_words(words))
                 regexes.extend(_clean_patterns(patterns))
+                rule_items = _clean_rule_items(data.get("rules"))
             else:
                 literals.extend(_clean_words(data))
-            return _clean_words(literals), _clean_patterns(regexes)
+            return _clean_words(literals), _clean_patterns(regexes), rule_items
 
     for raw in text.splitlines():
         line = raw.strip()
@@ -146,7 +191,7 @@ def parse_lexicon(content: str) -> tuple[list[str], list[str]]:
         word = line.split(",", 1)[0].strip()
         if word:
             literals.append(word[:MAX_WORD_LENGTH])
-    return _clean_words(literals), _clean_patterns(regexes)
+    return _clean_words(literals), _clean_patterns(regexes), rule_items
 
 
 class LexiconStore:
@@ -180,6 +225,7 @@ class LexiconStore:
         pattern: str,
         description: str = "",
         enabled: bool = True,
+        source_word: str = "",
     ) -> dict[str, Any]:
         return {
             "id": f"rule_{uuid.uuid4().hex[:12]}",
@@ -187,6 +233,7 @@ class LexiconStore:
             "pattern": pattern[:MAX_PATTERN_LENGTH],
             "description": _clean_text(description, 120),
             "enabled": bool(enabled),
+            "source_word": _clean_text(source_word, MAX_WORD_LENGTH),
         }
 
     @staticmethod
@@ -199,11 +246,16 @@ class LexiconStore:
             pattern = str(item.get("pattern") or "").strip()
             if not pattern or len(pattern) > MAX_PATTERN_LENGTH or not _valid_pattern(pattern):
                 continue
+            source_word = _clean_text(
+                str(item.get("source_word") or item.get("keyword") or ""),
+                MAX_WORD_LENGTH,
+            )
             rule = LexiconStore._new_rule(
                 str(item.get("name") or "正则规则"),
                 pattern,
                 str(item.get("description") or ""),
                 bool(item.get("enabled", True)),
+                source_word if source_word in words else "",
             )
             if item.get("id"):
                 rule["id"] = str(item["id"])
@@ -420,6 +472,21 @@ class LexiconStore:
 
     # ---------- 对外查询 ----------
 
+    @staticmethod
+    def _rule_payload(
+        category: dict[str, Any], rule: dict[str, Any]
+    ) -> dict[str, Any]:
+        return {
+            "id": rule.get("id"),
+            "name": rule.get("name") or "未命名规则",
+            "pattern": rule.get("pattern") or "",
+            "description": rule.get("description") or "",
+            "enabled": bool(rule.get("enabled", True)),
+            "source_word": str(rule.get("source_word") or ""),
+            "category_id": category.get("id"),
+            "category_name": category.get("name") or "未命名词库",
+        }
+
     def list_payload(self) -> dict[str, Any]:
         rows: list[dict[str, Any]] = []
         rule_rows: list[dict[str, Any]] = []
@@ -428,9 +495,15 @@ class LexiconStore:
         enabled_categories = 0
         for category in self._categories():
             words = _clean_words(category.get("words") or [])
+            word_set = set(words)
             rules = self._rules_of(category)
             disabled = self._disabled_words(category)
             active_words = [word for word in words if word not in disabled]
+            linked_rule_count = sum(
+                1
+                for rule in rules
+                if str(rule.get("source_word") or "") in word_set
+            )
             enabled = bool(category.get("enabled", False))
             if enabled:
                 enabled_categories += 1
@@ -450,20 +523,11 @@ class LexiconStore:
                     "disabled_count": len(words) - len(active_words),
                     "literal_count": len(active_words),
                     "regex_count": len(rules),
+                    "linked_rule_count": linked_rule_count,
                 }
             )
             for rule in rules:
-                rule_rows.append(
-                    {
-                        "id": rule.get("id"),
-                        "name": rule.get("name") or "未命名规则",
-                        "pattern": rule.get("pattern") or "",
-                        "description": rule.get("description") or "",
-                        "enabled": bool(rule.get("enabled", True)),
-                        "category_id": category.get("id"),
-                        "category_name": category.get("name") or "未命名词库",
-                    }
-                )
+                rule_rows.append(self._rule_payload(category, rule))
         return {
             "lexicons": rows,
             "rules": rule_rows[:200],
@@ -489,11 +553,42 @@ class LexiconStore:
         self._save_state()
         return True
 
-    def words_payload(self, category_id: str) -> dict[str, Any]:
+    def words_payload(
+        self,
+        category_id: str,
+        query: str = "",
+        offset: int = 0,
+        limit: int = 0,
+    ) -> dict[str, Any]:
         category = self._category(category_id)
         if category is None:
             raise ValueError("词库不存在")
+        words = _clean_words(category.get("words") or [])
+        word_set = set(words)
         disabled = self._disabled_words(category)
+        linked_counts: dict[str, dict[str, int]] = {}
+        for rule in self._rules_of(category):
+            source_word = str(rule.get("source_word") or "")
+            if source_word not in word_set:
+                continue
+            counts = linked_counts.setdefault(
+                source_word, {"total": 0, "enabled": 0}
+            )
+            counts["total"] += 1
+            if rule.get("enabled", True):
+                counts["enabled"] += 1
+        search = str(query or "").strip().lower()
+        if search:
+            filtered = [word for word in words if search in word.lower()]
+        else:
+            filtered = words
+        total = len(filtered)
+        offset = max(0, int(offset or 0))
+        limit = max(0, int(limit or 0))
+        if limit:
+            page_words = filtered[offset : offset + limit]
+        else:
+            page_words = filtered[offset:] if offset else filtered
         return {
             "category": {
                 "id": category.get("id"),
@@ -501,9 +596,70 @@ class LexiconStore:
                 "enabled": bool(category.get("enabled", False)),
             },
             "words": [
-                {"text": word, "enabled": word not in disabled}
-                for word in _clean_words(category.get("words") or [])
+                {
+                    "text": word,
+                    "enabled": word not in disabled,
+                    "linked_count": linked_counts.get(word, {}).get("total", 0),
+                    "linked_enabled_count": linked_counts.get(word, {}).get(
+                        "enabled", 0
+                    ),
+                }
+                for word in page_words
             ],
+            "word_total": len(words),
+            "matched_total": total,
+            "offset": offset,
+            "limit": limit,
+            "query": search,
+        }
+
+    def word_rules_payload(
+        self,
+        category_id: str,
+        word: str,
+        query: str = "",
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        category = self._category(category_id)
+        if category is None:
+            raise ValueError("词库不存在")
+        source_word = _clean_text(word, MAX_WORD_LENGTH)
+        words = set(_clean_words(category.get("words") or []))
+        if not source_word or source_word not in words:
+            raise ValueError("关联关键词不存在")
+        search = _clean_text(query, 80).lower()
+        linked: list[dict[str, Any]] = []
+        available: list[dict[str, Any]] = []
+        available_total = 0
+        for rule in self._rules_of(category):
+            payload = self._rule_payload(category, rule)
+            if payload["source_word"] == source_word:
+                linked.append(payload)
+                continue
+            if payload["source_word"]:
+                continue
+            if search:
+                haystack = "\n".join(
+                    [
+                        str(payload.get("name") or ""),
+                        str(payload.get("pattern") or ""),
+                        str(payload.get("description") or ""),
+                    ]
+                ).lower()
+                if search not in haystack:
+                    continue
+            available_total += 1
+            if len(available) < limit:
+                available.append(payload)
+        return {
+            "category": {
+                "id": category.get("id"),
+                "name": category.get("name"),
+            },
+            "word": source_word,
+            "rules": linked,
+            "available_rules": available,
+            "available_total": available_total,
         }
 
     def update_words(
@@ -511,6 +667,7 @@ class LexiconStore:
         category_id: str,
         action: str,
         words: list[str],
+        delete_linked_rules: bool = False,
     ) -> dict[str, Any]:
         category = self._category(category_id)
         if category is None:
@@ -519,6 +676,7 @@ class LexiconStore:
         values = _clean_words(words)
         current = _clean_words(category.get("words") or [])
         disabled = self._disabled_words(category)
+        selected: set[str] = set()
         if action == "add":
             for word in values:
                 if word not in current:
@@ -526,22 +684,51 @@ class LexiconStore:
                 disabled.discard(word)
         elif action == "delete":
             remove = set(values)
+            selected = remove & set(current)
             current = [word for word in current if word not in remove]
             disabled -= remove
         elif action in {"enable", "disable"}:
-            select = set(values) & set(current)
+            selected = set(values) & set(current)
             if action == "enable":
-                disabled -= select
+                disabled -= selected
             else:
-                disabled |= select
+                disabled |= selected
         else:
             raise ValueError("不支持的关键词操作")
         category["words"] = _clean_words(current)
+        word_set = set(category["words"])
         category["disabled_words"] = [
-            word for word in _clean_words(sorted(disabled)) if word in category["words"]
+            word for word in _clean_words(sorted(disabled)) if word in word_set
         ]
+        rules = self._rules_of(category)
+        if action in {"enable", "disable"} and selected:
+            rule_enabled = action == "enable"
+            for rule in rules:
+                if str(rule.get("source_word") or "") in selected:
+                    rule["enabled"] = rule_enabled
+        elif action == "delete" and selected:
+            remove = selected
+            if delete_linked_rules:
+                category["rules"] = [
+                    rule
+                    for rule in rules
+                    if str(rule.get("source_word") or "") not in remove
+                ]
+            else:
+                for rule in rules:
+                    if str(rule.get("source_word") or "") in remove:
+                        rule["source_word"] = ""
         self._save_state()
-        return self.words_payload(category_id)
+        return {
+            "category": {
+                "id": category.get("id"),
+                "name": category.get("name"),
+                "enabled": bool(category.get("enabled", False)),
+            },
+            "word_total": len(category["words"]),
+            "affected": len(selected) if action != "add" else len(values),
+            "words": [],
+        }
 
     def toggle_rule(self, rule_id: str, enabled: bool) -> bool:
         found = self._find_rule(rule_id)
@@ -551,6 +738,34 @@ class LexiconStore:
         rule["enabled"] = bool(enabled)
         self._save_state()
         return True
+
+    def link_rule(
+        self, category_id: str, word: str, rule_id: str
+    ) -> dict[str, Any]:
+        category = self._category(category_id)
+        if category is None:
+            raise ValueError("词库不存在")
+        source_word = _clean_text(word, MAX_WORD_LENGTH)
+        if source_word not in set(_clean_words(category.get("words") or [])):
+            raise ValueError("关联关键词不存在")
+        found = self._find_rule(rule_id)
+        if found is None:
+            raise ValueError("正则规则不存在")
+        rule_category, rule = found
+        if str(rule_category.get("id")) != category_id:
+            raise ValueError("正则规则不属于该词库")
+        rule["source_word"] = source_word
+        self._save_state()
+        return self._rule_payload(category, rule)
+
+    def unlink_rule(self, rule_id: str) -> dict[str, Any]:
+        found = self._find_rule(rule_id)
+        if found is None:
+            raise ValueError("正则规则不存在")
+        category, rule = found
+        rule["source_word"] = ""
+        self._save_state()
+        return self._rule_payload(category, rule)
 
     # ---------- 编辑 ----------
 
@@ -563,8 +778,8 @@ class LexiconStore:
         target_id: str = "",
         description: str = "",
     ) -> dict[str, Any]:
-        literals, regexes = parse_lexicon(content)
-        if not literals and not regexes:
+        literals, regexes, rule_items = parse_lexicon(content)
+        if not literals and not regexes and not rule_items:
             raise ValueError("没有解析到有效词条或正则")
         target = self._category(target_id) if mode in {"append", "merge"} else None
         if target is None:
@@ -575,8 +790,28 @@ class LexiconStore:
         if literals:
             disabled = self._disabled_words(target) - set(literals)
             target["disabled_words"] = sorted(disabled)
+        target_words = set(_clean_words(target.get("words") or []))
+        for item in rule_items:
+            if item["source_word"] and item["source_word"] not in target_words:
+                item["source_word"] = ""
         rules = self._rules_of(target)
         existing_patterns = {str(rule.get("pattern")) for rule in rules}
+        for item in rule_items:
+            pattern = str(item["pattern"])
+            if pattern in existing_patterns:
+                continue
+            rules.append(
+                self._new_rule(
+                    str(item["name"]),
+                    pattern,
+                    str(item["description"]),
+                    bool(item["enabled"]),
+                    str(item["source_word"]),
+                )
+            )
+            existing_patterns.add(pattern)
+            if len(rules) >= MAX_RULES:
+                break
         for pattern in regexes:
             if pattern in existing_patterns:
                 continue
@@ -606,6 +841,7 @@ class LexiconStore:
         pattern: str = "",
         description: str = "",
         enabled: bool = True,
+        source_word: str | None = None,
     ) -> dict[str, Any]:
         pattern = str(pattern or "").strip()
         if not pattern:
@@ -617,22 +853,41 @@ class LexiconStore:
         found = self._find_rule(rule_id) if rule_id else None
         if found is not None:
             category, rule = found
+            moved_category = False
             if category_id and category_id != category.get("id"):
                 self._rules_of(category).remove(rule)
                 new_category = self._category(category_id)
                 if new_category is None:
                     raise ValueError("目标词库不存在")
                 new_category["rules"].append(rule)
+                category = new_category
+                moved_category = True
+            words = set(_clean_words(category.get("words") or []))
+            if source_word is None:
+                source = str(rule.get("source_word") or "")
+                if moved_category and source and source not in words:
+                    source = ""
+            else:
+                source = _clean_text(source_word, MAX_WORD_LENGTH)
+                if source and source not in words:
+                    raise ValueError("关联关键词不存在")
             rule["name"] = _clean_text(name, 40) or "未命名规则"
             rule["pattern"] = pattern
             rule["description"] = _clean_text(description, 120)
             rule["enabled"] = bool(enabled)
+            rule["source_word"] = source
             self._save_state()
             return {"ok": True, "id": rule["id"]}
         category = self._category(category_id) or self._categories()[0]
         if category is None:
             raise ValueError("请先创建词库")
-        rule = self._new_rule(name, pattern, description, enabled)
+        words = set(_clean_words(category.get("words") or []))
+        source = _clean_text(source_word or "", MAX_WORD_LENGTH)
+        if source and source not in words:
+            raise ValueError("关联关键词不存在")
+        rule = self._new_rule(
+            name, pattern, description, enabled, source
+        )
         category["rules"].append(rule)
         category["enabled"] = True
         self._save_state()
@@ -676,6 +931,10 @@ class LexiconStore:
                 "disabled_words": sorted(self._disabled_words(category)),
                 "regex": [
                     str(rule.get("pattern"))
+                    for rule in self._rules_of(category)
+                ],
+                "rules": [
+                    self._rule_payload(category, rule)
                     for rule in self._rules_of(category)
                 ],
             },
@@ -737,6 +996,8 @@ class LexiconStore:
                         {
                             "lexicon": f"{category.get('name') or '未命名词库'} / {rule.get('name') or '正则'}",
                             "kind": "regex",
+                            "rule_id": rule.get("id"),
+                            "source_word": str(rule.get("source_word") or ""),
                             "length": len(match.group(0)),
                             "start": match.start(),
                             "end": match.end(),

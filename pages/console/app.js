@@ -8,7 +8,7 @@ const modalRoot = document.getElementById("modal-root");
 const toastRoot = document.getElementById("toast-root");
 
 const PLUGIN_NAME = "astrbot_plugin_qq_group_manage";
-const PLUGIN_VERSION = "3.2.5";
+const PLUGIN_VERSION = "3.2.6";
 const TAB_IDS = ["overview", "pending", "verify", "groups", "spam", "settings", "broadcast", "data", "lexicon", "menu"];
 
 const TABS = [
@@ -162,6 +162,14 @@ const state = {
   disclaimer: null,
   disclaimerRead: false,
   selectedGroup: "",
+  groupNameRunning: false,
+  groupNameProgress: {
+    done: 0,
+    total: 0,
+    updated: 0,
+    failed: 0,
+    skipped: 0,
+  },
   config: null,
   configScope: "global",
   formValues: {},
@@ -2031,9 +2039,10 @@ function renderPending() {
       button(
         "一键删除",
         {
-          className: "btn-ghost btn-sm danger",
+          className: "btn-ghost btn-sm danger pending-delete-btn",
           onClick: () => deleteAllPending(),
           disabled: !items.length,
+          title: items.length ? "删除全部后台待审记录" : "当前没有待审记录",
         },
         icon("trash", 13),
         el("span", {}, "一键删除"),
@@ -2655,13 +2664,15 @@ function renderGroups() {
               el("span", {}, "导入群组"),
             ),
             button(
-              "一键获取群名",
+              groupNameButtonLabel(),
               {
-                className: "btn-ghost btn-sm group-name-all",
+                className: `btn-ghost btn-sm group-name-all${state.groupNameRunning ? " is-running" : ""}`,
                 onClick: () => fetchAllGroupNames(),
+                disabled: state.groupNameRunning,
+                "aria-busy": state.groupNameRunning ? "true" : "false",
               },
               icon("refresh-cw", 13),
-              el("span", {}, "一键获取群名"),
+              el("span", { class: "group-name-label" }, groupNameButtonLabel()),
             ),
           ),
           iconButton("refresh-cw", "刷新", () => refreshCurrent(true), {
@@ -3096,13 +3107,84 @@ async function refreshGroupData(umo) {
   if (state.tab === "groups" && umo) await loadGroupDetail(umo);
 }
 
+function groupNameButtonLabel() {
+  if (!state.groupNameRunning) return "一键获取群名";
+  const { done, total } = state.groupNameProgress;
+  return total ? `获取中 ${done}/${total}` : "正在获取群名…";
+}
+
+function updateGroupNameButton() {
+  const buttonNode = document.querySelector(".group-name-all");
+  if (!buttonNode) return;
+  buttonNode.disabled = state.groupNameRunning;
+  buttonNode.classList.toggle("is-running", state.groupNameRunning);
+  buttonNode.setAttribute("aria-busy", state.groupNameRunning ? "true" : "false");
+  const labelNode = buttonNode.querySelector(".group-name-label");
+  if (labelNode) labelNode.textContent = groupNameButtonLabel();
+}
+
 async function fetchAllGroupNames() {
+  if (state.groupNameRunning) return;
+
+  state.groupNameRunning = true;
+  state.groupNameProgress = {
+    done: 0,
+    total: 0,
+    updated: 0,
+    failed: 0,
+    skipped: 0,
+  };
+  updateGroupNameButton();
+
   try {
-    const data = await apiPost("groups/names", {});
-    toast(data.message || "群名获取完成", data.remaining ? "warning" : "success", 6000);
+    let remaining = 0;
+    let total = 0;
+    const totals = { updated: 0, failed: 0, skipped: 0 };
+
+    do {
+      const data = await apiPost("groups/names", {});
+      const batchUpdated = Number(data.updated || 0);
+      const batchFailed = Number(data.failed || 0);
+      const batchSkipped = Number(data.skipped || 0);
+      const batchDone = batchUpdated + batchFailed + batchSkipped;
+
+      totals.updated += batchUpdated;
+      totals.failed += batchFailed;
+      totals.skipped += batchSkipped;
+      remaining = Number(data.remaining || 0);
+      if (!total) total = batchDone + remaining;
+
+      state.groupNameProgress = {
+        done: state.groupNameProgress.done + batchDone,
+        total,
+        ...totals,
+      };
+      updateGroupNameButton();
+
+      if (remaining > 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
+      }
+    } while (remaining > 0);
+
+    const parts = [`已获取 ${totals.updated} 个群名`];
+    if (totals.failed) parts.push(`失败 ${totals.failed} 个`);
+    if (totals.skipped) parts.push(`跳过 ${totals.skipped} 个`);
+    toast(parts.join("，"), totals.failed ? "warning" : "success", 6000);
     await refreshGroupData(state.selectedGroup);
   } catch (error) {
-    toast(cleanError(error), "error", 6000);
+    const { done, updated } = state.groupNameProgress;
+    if (done > 0) {
+      toast(
+        `已获取 ${updated} 个群名，批次中断：${cleanError(error)}`,
+        "error",
+        7000,
+      );
+    } else {
+      toast(cleanError(error), "error", 6000);
+    }
+  } finally {
+    state.groupNameRunning = false;
+    updateGroupNameButton();
   }
 }
 
@@ -5477,7 +5559,11 @@ function lexiconOverviewCard() {
           el(
             "p",
             { class: "lex-overview-counts" },
-            `关键词 ${item.enabled_count}/${item.count} · 正则 ${item.regex_count}`,
+            `关键词 ${item.enabled_count}/${item.count} · 正则 ${item.regex_count}${
+              item.linked_rule_count
+                ? `（关联变体 ${item.linked_rule_count}）`
+                : ""
+            }`,
           ),
           el(
             "p",
@@ -5541,6 +5627,13 @@ function lexiconRows() {
                 item.regex_count
                   ? el("span", { class: "lex-tag ok" }, `正则 ${item.regex_count}`)
                   : null,
+                item.linked_rule_count
+                  ? el(
+                      "span",
+                      { class: "lex-tag linked" },
+                      `变体 ${item.linked_rule_count}`,
+                    )
+                  : null,
               ),
               el("div", { class: "lex-desc" }, item.description || "（无说明）"),
             ),
@@ -5553,6 +5646,10 @@ function lexiconRows() {
                 { class: "lex-desc" },
                 `关键词 ${item.enabled_count}/${item.count}${
                   item.regex_count ? ` · 正则 ${item.regex_count}` : ""
+                }${
+                  item.linked_rule_count
+                    ? ` · 关联变体 ${item.linked_rule_count}`
+                    : ""
                 }`,
               ),
             ),
@@ -5602,24 +5699,59 @@ function lexiconRows() {
   );
 }
 
-async function editLexicon(item) {
-  let data;
-  try {
-    data = await apiGet("lexicons/words", { id: item.id });
-  } catch (error) {
-    toast(cleanError(error), "error");
-    return;
-  }
-  const words = data.words || [];
+async function editLexicon(item, initialWord = "") {
+  const PAGE_SIZE = 100;
+  let query = "";
+  let offset = 0;
+  let words = [];
+  let wordTotal = Number(item.count || 0);
+  let matchedTotal = 0;
+  let expandedWord = initialWord;
+  let categoryName = item.name || "词库";
+  const wordMap = new Map();
+  const variantButtons = new Map();
+
+  const paramsFor = (nextOffset, nextQuery) => {
+    const params = {
+      id: item.id,
+      offset: Math.max(0, Number(nextOffset) || 0),
+      limit: PAGE_SIZE,
+    };
+    const keyword = String(nextQuery ?? "").trim();
+    if (keyword) params.q = keyword;
+    return params;
+  };
+  const loadPage = async (nextOffset = offset, nextQuery = query) => {
+    const data = await apiGet(
+      "lexicons/words",
+      paramsFor(nextOffset, nextQuery),
+    );
+    words = data.words || [];
+    wordTotal = Number(data.word_total ?? words.length);
+    matchedTotal = Number(data.matched_total ?? words.length);
+    offset = Math.max(0, Number(data.offset ?? nextOffset) || 0);
+    query = String(nextQuery ?? "").trim();
+    categoryName = data.category?.name || item.name || "词库";
+    wordMap.clear();
+    words.forEach((word) => wordMap.set(word.text, word));
+  };
+
   const addInput = el("input", {
     placeholder: "输入要新增的关键词",
     maxlength: 120,
   });
+  const searchInput = el("input", {
+    placeholder: "搜索关键词",
+    maxlength: 120,
+  });
+  const summary = el("p", { class: "muted" });
+  const listHost = el("div", { class: "lex-word-list" });
+  const pagerHost = el("div", { class: "lex-word-pager" });
   const selectAll = el("input", {
     class: "lex-word-check-all",
     type: "checkbox",
     onchange: (event) => {
-      document
+      listHost
         .querySelectorAll(".lex-word-check")
         .forEach((node) => {
           node.checked = event.target.checked;
@@ -5627,38 +5759,513 @@ async function editLexicon(item) {
     },
   });
   const selected = () =>
-    [...document.querySelectorAll(".lex-word-check:checked")].map(
+    [...listHost.querySelectorAll(".lex-word-check:checked")].map(
       (node) => node.value,
     );
-  const reopen = async () => {
-    closeModal(true);
-    await editLexicon(item);
+  const linkedCountOf = (values) =>
+    values.reduce(
+      (sum, text) => sum + Number(wordMap.get(text)?.linked_count || 0),
+      0,
+    );
+
+  const confirmDeleteWords = async (values, linkedCount) => {
+    const keepRules = el("input", { type: "checkbox" });
+    const confirmed = await showModal({
+      title: "删除关键词及正则变体",
+      description: `选中的 ${values.length} 个关键词下共有 ${linkedCount} 条关联正则。`,
+      iconName: "trash",
+      confirmText: "删除关键词",
+      danger: true,
+      body: el(
+        "label",
+        { class: "lex-test-check lex-delete-keep" },
+        keepRules,
+        el(
+          "span",
+          {},
+          "保留关联正则，仅解除绑定；默认会连同正则变体一起删除",
+        ),
+      ),
+    });
+    if (!confirmed) return false;
+    return { deleteLinkedRules: !keepRules.checked };
   };
+
+  const loadVariantPanel = async (word, panel) => {
+    panel.replaceChildren(el("p", { class: "muted" }, "正在加载关联正则…"));
+    let result;
+    try {
+      result = await apiGet("lexicons/word/rules", {
+        id: item.id,
+        word,
+        q: "",
+      });
+    } catch (error) {
+      panel.replaceChildren(
+        el("p", { class: "lex-test-error" }, cleanError(error)),
+      );
+      return;
+    }
+
+    const linkedBox = el("div", { class: "lex-variant-list" });
+    const availableBox = el("div", { class: "lex-variant-list" });
+    const patternInput = el("input", {
+      placeholder: "输入正则表达式，例如：微\\s*信",
+      maxlength: 300,
+    });
+    const nameInput = el("input", {
+      placeholder: "规则名称（可选）",
+      maxlength: 40,
+    });
+    const variantSearchInput = el("input", {
+      placeholder: "搜索可绑定的未关联正则",
+      maxlength: 120,
+    });
+    const addButton = button("添加变体", {
+      className: "btn btn-primary btn-sm",
+      type: "button",
+    });
+    const searchButton = button("搜索", {
+      className: "btn btn-ghost btn-sm",
+      type: "button",
+    });
+
+    const ruleRow = (rule, { linked = true } = {}) => {
+      const toggle = el("button", {
+        class: `switch${rule.enabled ? "" : " is-off"}`,
+        type: "button",
+        role: "switch",
+        "aria-checked": rule.enabled ? "true" : "false",
+        "aria-label": `${rule.enabled ? "停用" : "启用"}${rule.name || "正则"}`,
+      });
+      toggle.addEventListener("click", async () => {
+        toggle.disabled = true;
+        try {
+          const response = await apiPost("lexicons/rule/toggle", {
+            id: rule.id,
+            enabled: !rule.enabled,
+          });
+          state.lexicons = response;
+          rule.enabled = !rule.enabled;
+          renderLinked();
+          refreshWordCounts();
+        } catch (error) {
+          toast(cleanError(error), "error");
+        } finally {
+          toggle.disabled = false;
+        }
+      });
+
+      const actions = [
+        toggle,
+        button("编辑", {
+          className: "btn btn-ghost btn-sm",
+          type: "button",
+          onClick: async () => {
+            await editLexiconRule(rule);
+            await loadVariantPanel(word, panel);
+          },
+        }),
+      ];
+      if (linked) {
+        actions.push(
+          button("解绑", {
+            className: "btn btn-ghost btn-sm",
+            type: "button",
+            onClick: async () => {
+              const confirmed = await confirmAction(
+                "解除正则关联",
+                `保留正则「${rule.name || rule.pattern}」，只解除它与「${word}」的关联？`,
+                { confirmText: "解除关联" },
+              );
+              if (!confirmed) return;
+              try {
+                const response = await apiPost("lexicons/word/unlink", {
+                  rule_id: rule.id,
+                });
+                state.lexicons = response;
+                toast("已解除关联，正则仍保留", "success");
+                await loadVariantPanel(word, panel);
+                refreshWordCounts();
+              } catch (error) {
+                toast(cleanError(error), "error");
+              }
+            },
+          }),
+          button("删除", {
+            className: "btn btn-ghost btn-sm danger",
+            type: "button",
+            onClick: async () => {
+              const confirmed = await confirmAction(
+                "删除正则变体",
+                `确定删除正则「${rule.name || rule.pattern}」？`,
+                { confirmText: "删除", danger: true },
+              );
+              if (!confirmed) return;
+              try {
+                const response = await apiPost("lexicons/rule/delete", {
+                  id: rule.id,
+                });
+                state.lexicons = response;
+                toast("正则变体已删除", "success");
+                await loadVariantPanel(word, panel);
+                refreshWordCounts();
+              } catch (error) {
+                toast(cleanError(error), "error");
+              }
+            },
+          }),
+        );
+      } else {
+        actions.push(
+          button("绑定", {
+            className: "btn btn-primary btn-sm",
+            type: "button",
+            onClick: async () => {
+              try {
+                const response = await apiPost("lexicons/word/link", {
+                  id: item.id,
+                  word,
+                  rule_id: rule.id,
+                });
+                state.lexicons = response;
+                toast("已绑定到当前关键词", "success");
+                await loadVariantPanel(word, panel);
+                refreshWordCounts();
+              } catch (error) {
+                toast(cleanError(error), "error");
+              }
+            },
+          }),
+        );
+      }
+
+      return el(
+        "div",
+        { class: "lex-variant-row" },
+        el(
+          "div",
+          { class: "lex-variant-main" },
+          el("code", {
+            class: "lex-pattern",
+            title: rule.pattern,
+          }, rule.pattern),
+          el(
+            "div",
+            { class: "lex-desc" },
+            rule.name || "未命名正则",
+            rule.description ? ` · ${rule.description}` : "",
+          ),
+        ),
+        el("div", { class: "lex-actions" }, ...actions),
+      );
+    };
+
+    const renderLinked = () => {
+      const rules = result.rules || [];
+      linkedBox.replaceChildren(
+        ...(rules.length
+          ? rules.map((rule) => ruleRow(rule))
+          : [
+              el(
+                "p",
+                { class: "muted lex-variant-empty" },
+                "还没有关联正则，可在下方新增或绑定已有规则",
+              ),
+            ]),
+      );
+    };
+    const renderAvailable = (rules, total) => {
+      availableBox.replaceChildren(
+        ...(rules.length
+          ? rules.map((rule) => ruleRow(rule, { linked: false }))
+          : [
+              el(
+                "p",
+                { class: "muted lex-variant-empty" },
+                total === 0
+                  ? "当前词库没有可绑定的未关联正则"
+                  : "没有匹配的正则，可换个关键词搜索",
+              ),
+            ]),
+      );
+    };
+
+    const searchAvailable = async () => {
+      searchButton.disabled = true;
+      try {
+        const searched = await apiGet("lexicons/word/rules", {
+          id: item.id,
+          word,
+          q: variantSearchInput.value.trim(),
+        });
+        result.available_rules = searched.available_rules || [];
+        result.available_total = searched.available_total || 0;
+        renderAvailable(result.available_rules, result.available_total);
+      } catch (error) {
+        toast(cleanError(error), "error");
+      } finally {
+        searchButton.disabled = false;
+      }
+    };
+
+    addButton.addEventListener("click", async () => {
+      const pattern = patternInput.value.trim();
+      if (!pattern) {
+        toast("请输入正则表达式", "error");
+        return;
+      }
+      addButton.disabled = true;
+      try {
+        const response = await apiPost("lexicons/rule/save", {
+          id: "",
+          category_id: item.id,
+          word,
+          source_word: word,
+          name: nameInput.value.trim(),
+          pattern,
+          description: "",
+          enabled: true,
+        });
+        state.lexicons = response;
+        patternInput.value = "";
+        nameInput.value = "";
+        toast("正则变体已添加并启用", "success");
+        await loadVariantPanel(word, panel);
+        refreshWordCounts();
+      } catch (error) {
+        toast(cleanError(error), "error");
+      } finally {
+        addButton.disabled = false;
+      }
+    });
+    [patternInput, nameInput, variantSearchInput].forEach((input) => {
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (input === variantSearchInput) searchButton.click();
+          else addButton.click();
+        }
+      });
+    });
+    searchButton.addEventListener("click", searchAvailable);
+
+    renderLinked();
+    renderAvailable(result.available_rules || [], result.available_total || 0);
+
+    panel.replaceChildren(
+      el("div", { class: "lex-variant-add" }, patternInput, nameInput, addButton),
+      el("div", { class: "lex-variant-title" }, `关联正则（${result.rules?.length || 0}）`),
+      linkedBox,
+      el("div", { class: "lex-variant-title" }, "绑定已有正则"),
+      el("div", { class: "lex-variant-search" }, variantSearchInput, searchButton),
+      availableBox,
+    );
+  };
+
+  const refreshWordCounts = async () => {
+    try {
+      const data = await apiGet("lexicons/words", paramsFor(offset, query));
+      (data.words || []).forEach((word) => {
+        const current = wordMap.get(word.text);
+        if (current) {
+          current.linked_count = word.linked_count || 0;
+          current.linked_enabled_count = word.linked_enabled_count || 0;
+        }
+      });
+      variantButtons.forEach((node, text) => {
+        const word = wordMap.get(text);
+        const count = Number(word?.linked_count || 0);
+        node.textContent = `变体${count ? ` ${count}` : ""}`;
+        node.classList.toggle("has", count > 0);
+      });
+    } catch (error) {
+      toast(cleanError(error), "error");
+    }
+  };
+
+  const renderPager = () => {
+    const page = Math.floor(offset / PAGE_SIZE) + 1;
+    const pages = Math.max(1, Math.ceil(matchedTotal / PAGE_SIZE));
+    const prev = button("上一页", {
+      className: "btn btn-ghost btn-sm",
+      disabled: offset <= 0,
+      onClick: () => goPage(offset - PAGE_SIZE),
+    });
+    const next = button("下一页", {
+      className: "btn btn-ghost btn-sm",
+      disabled: offset + PAGE_SIZE >= matchedTotal,
+      onClick: () => goPage(offset + PAGE_SIZE),
+    });
+    pagerHost.replaceChildren(
+      prev,
+      el("span", { class: "muted" }, `第 ${page} / ${pages} 页`),
+      next,
+    );
+  };
+  const goPage = async (nextOffset) => {
+    try {
+      expandedWord = "";
+      await loadPage(nextOffset, query);
+      renderList();
+      listHost.scrollTop = 0;
+    } catch (error) {
+      toast(cleanError(error), "error");
+    }
+  };
+  const runSearch = async () => {
+    try {
+      expandedWord = "";
+      await loadPage(0, searchInput.value.trim());
+      renderList();
+      listHost.scrollTop = 0;
+    } catch (error) {
+      toast(cleanError(error), "error");
+    }
+  };
+  const reloadCurrent = async (nextExpanded = "") => {
+    try {
+      await loadPage(offset, query);
+      if (!words.length && offset > 0) {
+        await loadPage(Math.max(0, offset - PAGE_SIZE), query);
+      }
+      expandedWord = nextExpanded || "";
+      renderList();
+    } catch (error) {
+      toast(cleanError(error), "error");
+    }
+  };
+
+  const renderList = () => {
+    variantButtons.clear();
+    selectAll.checked = false;
+    if (offset + words.length > matchedTotal) {
+      // 数据可能已变化，保持摘要准确
+      matchedTotal = Math.max(matchedTotal, offset + words.length);
+    }
+    if (wordTotal > 0) {
+      const from = matchedTotal ? offset + 1 : 0;
+      const to = offset + words.length;
+      summary.textContent = query
+        ? `「${categoryName}」匹配 ${matchedTotal} / ${wordTotal} 个关键词，当前显示第 ${from}–${to} 个`
+        : `「${categoryName}」共 ${wordTotal} 个关键词，当前显示第 ${from}–${to} 个`;
+    } else {
+      summary.textContent = `「${categoryName}」还没有关键词`;
+    }
+    if (!words.length) {
+      listHost.replaceChildren(
+        el(
+          "p",
+          { class: "muted lex-word-empty" },
+          wordTotal && query
+            ? `没有找到包含「${query}」的关键词`
+            : "这个词库还没有关键词，可以在上方新增或上传词库",
+        ),
+      );
+    } else {
+      listHost.replaceChildren(
+        ...words.map((word) => {
+          const variantButton = button(
+            `变体${word.linked_count ? ` ${word.linked_count}` : ""}`,
+            {
+              className: `btn btn-ghost btn-sm lex-word-variant${
+                word.linked_count ? " has" : ""
+              }`,
+              type: "button",
+            },
+          );
+          variantButtons.set(word.text, variantButton);
+          const panel = el("div", { class: "lex-word-panel", hidden: true });
+          variantButton.addEventListener("click", async () => {
+            const willOpen = panel.hidden;
+            panel.hidden = !willOpen;
+            variantButton.classList.toggle("is-active", willOpen);
+            if (willOpen && !panel.dataset.loaded) {
+              panel.dataset.loaded = "1";
+              await loadVariantPanel(word.text, panel);
+            }
+          });
+          return el(
+            "div",
+            { class: "lex-word-group" },
+            el(
+              "div",
+              { class: "lex-word-row" },
+              el("input", {
+                class: "lex-word-check",
+                type: "checkbox",
+                value: word.text,
+              }),
+              el("span", { class: "lex-word-text", title: word.text }, word.text),
+              el(
+                "span",
+                { class: `lex-tag ${word.enabled ? "ok" : ""}` },
+                word.enabled ? "启用" : "停用",
+              ),
+              variantButton,
+              el(
+                "button",
+                {
+                  class: "btn btn-ghost btn-sm danger",
+                  type: "button",
+                  onclick: () => deleteWord(word.text),
+                },
+                "删除",
+              ),
+            ),
+            panel,
+          );
+        }),
+      );
+    }
+    renderPager();
+    if (expandedWord && wordMap.has(expandedWord)) {
+      variantButtons.get(expandedWord)?.click();
+    }
+  };
+
   const batch = async (action) => {
     const values = selected();
     if (!values.length) {
       toast("请先勾选关键词", "error");
       return;
     }
+    let deleteLinkedRules = true;
+    if (action === "delete") {
+      const linkedCount = linkedCountOf(values);
+      if (linkedCount) {
+        const decision = await confirmDeleteWords(values, linkedCount);
+        if (decision === false) return;
+        deleteLinkedRules = decision.deleteLinkedRules;
+      }
+    }
     try {
       await apiPost("lexicons/words/update", {
         id: item.id,
         action,
         words: values,
+        delete_linked_rules: deleteLinkedRules,
       });
+      const variantCount = linkedCountOf(values);
       toast(
         action === "enable"
-          ? "已启用选中关键词"
+          ? `已启用 ${values.length} 个关键词${variantCount ? `及 ${variantCount} 条变体` : ""}`
           : action === "disable"
-            ? "已停用选中关键词"
-            : "已删除选中关键词",
+            ? `已停用 ${values.length} 个关键词${variantCount ? `及 ${variantCount} 条变体` : ""}`
+            : `已删除 ${values.length} 个关键词${
+                deleteLinkedRules && variantCount
+                  ? `及 ${variantCount} 条正则变体`
+                  : ""
+              }`,
         "success",
       );
-      await reopen();
+      await reloadCurrent(action === "delete" ? "" : expandedWord);
     } catch (error) {
       toast(cleanError(error), "error");
     }
   };
+
   const addWord = async () => {
     const value = addInput.value.trim();
     if (!value) {
@@ -5672,32 +6279,74 @@ async function editLexicon(item) {
         words: [value],
       });
       toast("关键词已新增并启用", "success");
-      await reopen();
+      addInput.value = "";
+      searchInput.value = value;
+      await loadPage(0, value);
+      expandedWord = value;
+      renderList();
+      listHost.scrollTop = 0;
     } catch (error) {
       toast(cleanError(error), "error");
     }
   };
+
   const deleteWord = async (word) => {
+    const linkedCount = Number(wordMap.get(word)?.linked_count || 0);
+    let deleteLinkedRules = true;
+    if (linkedCount) {
+      const decision = await confirmDeleteWords([word], linkedCount);
+      if (decision === false) return;
+      deleteLinkedRules = decision.deleteLinkedRules;
+    }
     try {
       await apiPost("lexicons/words/update", {
         id: item.id,
         action: "delete",
         words: [word],
+        delete_linked_rules: deleteLinkedRules,
       });
-      toast("关键词已删除", "success");
-      await reopen();
+      toast(
+        deleteLinkedRules && linkedCount
+          ? "关键词及其正则变体已删除"
+          : "关键词已删除",
+        "success",
+      );
+      await reloadCurrent(expandedWord === word ? "" : expandedWord);
     } catch (error) {
       toast(cleanError(error), "error");
     }
   };
+
+  try {
+    await loadPage(0, "");
+    if (initialWord && !wordMap.has(initialWord)) {
+      searchInput.value = initialWord;
+      await loadPage(0, initialWord);
+    }
+  } catch (error) {
+    toast(cleanError(error), "error");
+    return;
+  }
+
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      runSearch();
+    }
+  });
+  addInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      addWord();
+    }
+  });
+
   const body = el(
     "div",
     { class: "lex-word-editor" },
-    el(
-      "p",
-      { class: "muted" },
-      `「${data.category?.name || item.name}」共 ${words.length} 个关键词；勾选后可批量启用、停用或删除`,
-    ),
+    summary,
     el(
       "div",
       { class: "lex-word-toolbar" },
@@ -5705,7 +6354,7 @@ async function editLexicon(item) {
         "label",
         { class: "lex-word-selectall" },
         selectAll,
-        el("span", {}, "全选"),
+        el("span", {}, "全选本页"),
       ),
       button("启用选中", { className: "btn btn-ghost btn-sm", onClick: () => batch("enable") }),
       button("停用选中", { className: "btn btn-ghost btn-sm", onClick: () => batch("disable") }),
@@ -5723,45 +6372,23 @@ async function editLexicon(item) {
         onClick: () => addWord(),
       }),
     ),
-    words.length
-      ? el(
-          "div",
-          { class: "lex-word-list" },
-          ...words.map((word) =>
-            el(
-              "div",
-              { class: "lex-word-row" },
-              el("input", {
-                class: "lex-word-check",
-                type: "checkbox",
-                value: word.text,
-              }),
-              el("span", { class: "lex-word-text" }, word.text),
-              el(
-                "span",
-                { class: `lex-tag ${word.enabled ? "ok" : ""}` },
-                word.enabled ? "启用" : "停用",
-              ),
-              el(
-                "button",
-                {
-                  class: "btn btn-ghost btn-sm danger",
-                  type: "button",
-                  onclick: () => deleteWord(word.text),
-                },
-                "删除",
-              ),
-            ),
-          ),
-        )
-      : el("p", { class: "muted" }, "这个词库还没有关键词，可以在上方新增或上传词库"),
+    el(
+      "div",
+      { class: "lex-word-search" },
+      searchInput,
+      button("搜索", { className: "btn btn-ghost btn-sm", onClick: () => runSearch() }),
+    ),
+    listHost,
+    pagerHost,
   );
+  renderList();
   await showModal({
     title: "编辑词库关键词",
-    description: "勾选关键词后批量启用、停用或删除；词库总开关仍需在列表中开启",
+    description: "关键词停用或删除时，其关联正则会同步处理；词库总开关仍需在列表中开启",
     iconName: "pencil",
     confirmText: "完成",
     cancelText: "关闭",
+    cardClass: "lex-word-modal",
     body,
   });
 }
@@ -5818,6 +6445,7 @@ function lexiconRuleRows() {
           el("th", {}, "规则"),
           el("th", {}, "表达式"),
           el("th", {}, "所属词库"),
+          el("th", {}, "关联关键词"),
           el("th", {}, "操作"),
         ),
       ),
@@ -5841,6 +6469,20 @@ function lexiconRuleRows() {
               el("code", { class: "lex-pattern", title: rule.pattern }, rule.pattern),
             ),
             el("td", {}, rule.category_name || "未命名词库"),
+            el(
+              "td",
+              {},
+              rule.source_word
+                ? el(
+                    "span",
+                    {
+                      class: "lex-tag linked",
+                      title: `关联关键词：${rule.source_word}`,
+                    },
+                    rule.source_word,
+                  )
+                : el("span", { class: "muted" }, "—"),
+            ),
             el(
               "td",
               {},
@@ -5915,12 +6557,18 @@ async function editLexiconRule(rule = null) {
     placeholder: "说明（可选）",
     maxlength: 120,
   });
+  const sourceWord = el("input", {
+    value: rule?.source_word || "",
+    placeholder: "关联关键词原文；留空表示不关联",
+    maxlength: 120,
+  });
   const enabled = el("input", { type: "checkbox", checked: rule?.enabled !== false });
   const body = el(
     "div",
     { class: "field-list" },
     el("label", { class: "field" }, el("span", {}, "规则名称"), name),
     el("label", { class: "field" }, el("span", {}, "所属词库"), category),
+    el("label", { class: "field" }, el("span", {}, "关联关键词"), sourceWord),
     el("label", { class: "field" }, el("span", {}, "正则表达式"), pattern),
     el("label", { class: "field" }, el("span", {}, "说明"), description),
     el(
@@ -5945,6 +6593,7 @@ async function editLexiconRule(rule = null) {
         pattern: pattern.value.trim(),
         description: description.value.trim(),
         enabled: enabled.checked,
+        source_word: sourceWord.value.trim(),
       });
       state.lexicons = result;
       renderLexicon();
@@ -6170,6 +6819,7 @@ function lexiconTestCard() {
                     {},
                     el("th", {}, "词库"),
                     el("th", {}, "类型"),
+                    el("th", {}, "关联关键词"),
                     el("th", {}, "词长"),
                     el("th", {}, "位置"),
                   ),
@@ -6186,6 +6836,13 @@ function lexiconTestCard() {
                         "td",
                         {},
                         hit.kind === "regex" ? "正则规则" : "关键词",
+                      ),
+                      el(
+                        "td",
+                        {},
+                        hit.source_word
+                          ? el("span", { class: "lex-tag linked" }, hit.source_word)
+                          : el("span", { class: "muted" }, "—"),
                       ),
                       el("td", {}, `${hit.length} 字`),
                       el("td", {}, `${hit.start}~${hit.end}`),

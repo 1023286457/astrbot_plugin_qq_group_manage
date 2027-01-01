@@ -65,7 +65,7 @@ except Exception as exc:  # pragma: no cover - 仅在旧的 AstrBot 上触发
 
 PLUGIN_NAME = "astrbot_plugin_qq_group_manage"
 PLUGIN_DISPLAY_NAME = "QQ官机群管"
-PLUGIN_VERSION = "3.2.5"
+PLUGIN_VERSION = "3.2.6"
 DISCLAIMER_URL = "https://docs.qq.com/doc/DZE94aXRTbGppaUtn"
 GITHUB_RELEASE_API = (
     "https://api.github.com/repos/1023286457/"
@@ -308,6 +308,9 @@ class DashboardAPI:
             ("lexicons/test", self.test_lexicon, ["POST"], "命中测试"),
             ("lexicons/words", self.get_lexicon_words, ["GET"], "读取词库关键词"),
             ("lexicons/words/update", self.update_lexicon_words, ["POST"], "批量维护关键词"),
+            ("lexicons/word/rules", self.get_lexicon_word_rules, ["GET"], "读取关键词关联正则"),
+            ("lexicons/word/link", self.link_lexicon_word_rule, ["POST"], "绑定关键词与正则"),
+            ("lexicons/word/unlink", self.unlink_lexicon_word_rule, ["POST"], "解除关键词与正则关联"),
             ("lexicons/rule/save", self.save_lexicon_rule, ["POST"], "保存正则规则"),
             ("lexicons/rule/toggle", self.toggle_lexicon_rule, ["POST"], "启停正则规则"),
             ("lexicons/rule/delete", self.delete_lexicon_rule, ["POST"], "删除正则规则"),
@@ -1559,9 +1562,37 @@ class DashboardAPI:
             category_id = str(request.query.get("id") or "").strip()
             if not category_id:
                 raise DashboardError("缺少词库 ID")
-            return json_response(self.plugin.lexicons.words_payload(category_id))
+            query = str(request.query.get("q") or "")
+            try:
+                offset = int(request.query.get("offset") or 0)
+            except (TypeError, ValueError):
+                offset = 0
+            try:
+                limit = int(request.query.get("limit") or 0)
+            except (TypeError, ValueError):
+                limit = 0
+            return json_response(
+                self.plugin.lexicons.words_payload(
+                    category_id, query, offset, limit
+                )
+            )
         except Exception as exc:
             return self._error(exc, "读取词库关键词失败")
+
+    async def get_lexicon_word_rules(self) -> Any:
+        try:
+            category_id = str(request.query.get("id") or "").strip()
+            word = str(request.query.get("word") or "")
+            query = str(request.query.get("q") or "")
+            if not category_id:
+                raise DashboardError("缺少词库 ID")
+            return json_response(
+                self.plugin.lexicons.word_rules_payload(
+                    category_id, word, query
+                )
+            )
+        except Exception as exc:
+            return self._error(exc, "读取关键词关联正则失败")
 
     async def update_lexicon_words(self) -> Any:
         try:
@@ -1575,7 +1606,14 @@ class DashboardAPI:
                 raise DashboardError("words 必须是列表")
             if action not in {"add", "delete", "enable", "disable"}:
                 raise DashboardError("不支持的关键词操作")
-            result = self.plugin.lexicons.update_words(category_id, action, words)
+            result = self.plugin.lexicons.update_words(
+                category_id,
+                action,
+                words,
+                delete_linked_rules=bool(
+                    payload.get("delete_linked_rules", False)
+                ),
+            )
             return json_response(
                 {
                     **result,
@@ -1585,11 +1623,48 @@ class DashboardAPI:
         except Exception as exc:
             return self._error(exc, "维护词库关键词失败")
 
+    async def link_lexicon_word_rule(self) -> Any:
+        try:
+            payload = await request.json(default={})
+            if not isinstance(payload, dict):
+                raise DashboardError("请求体格式不正确")
+            category_id = str(payload.get("id") or "").strip()
+            word = str(payload.get("word") or "")
+            rule_id = str(payload.get("rule_id") or "").strip()
+            if not category_id or not word or not rule_id:
+                raise DashboardError("缺少词库、关键词或正则 ID")
+            rule = self.plugin.lexicons.link_rule(
+                category_id, word, rule_id
+            )
+            return json_response(
+                {"ok": True, "rule": rule, **self.plugin.lexicons.list_payload()}
+            )
+        except Exception as exc:
+            return self._error(exc, "绑定关键词与正则失败")
+
+    async def unlink_lexicon_word_rule(self) -> Any:
+        try:
+            payload = await request.json(default={})
+            if not isinstance(payload, dict):
+                raise DashboardError("请求体格式不正确")
+            rule_id = str(payload.get("rule_id") or "").strip()
+            if not rule_id:
+                raise DashboardError("缺少正则 ID")
+            rule = self.plugin.lexicons.unlink_rule(rule_id)
+            return json_response(
+                {"ok": True, "rule": rule, **self.plugin.lexicons.list_payload()}
+            )
+        except Exception as exc:
+            return self._error(exc, "解除关键词关联失败")
+
     async def save_lexicon_rule(self) -> Any:
         try:
             payload = await request.json(default={})
             if not isinstance(payload, dict):
                 raise DashboardError("请求体格式不正确")
+            source_word = None
+            if "source_word" in payload:
+                source_word = str(payload.get("source_word") or "")
             result = self.plugin.lexicons.save_rule(
                 rule_id=str(payload.get("id") or ""),
                 category_id=str(payload.get("category_id") or ""),
@@ -1597,6 +1672,7 @@ class DashboardAPI:
                 pattern=str(payload.get("pattern") or ""),
                 description=str(payload.get("description") or ""),
                 enabled=bool(payload.get("enabled", True)),
+                source_word=source_word,
             )
             return json_response({**result, **self.plugin.lexicons.list_payload()})
         except Exception as exc:
@@ -2657,8 +2733,8 @@ class DashboardAPI:
                     targets.append((umo, platform_id, group_openid))
                 if not targets:
                     raise DashboardError("当前没有已知群组，无法广播")
-                if len(targets) > 200:
-                    raise DashboardError("一次最多广播 200 个群，请先清理群组记录")
+                # 2027-01-01：应紧急广播需求取消单次广播群数硬上限。
+                # QQ 官方接口频控、权限、群 OpenID 失效等错误仍逐群统计。
                 sent = 0
                 failed = 0
                 image_failed = 0
